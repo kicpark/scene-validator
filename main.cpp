@@ -1,4 +1,5 @@
-﻿#include <iostream>
+﻿#include <cmath>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -8,9 +9,9 @@ struct SceneObject {
     double scale;
 };
 
-// scale이 0보다 크면 true(정상), 아니면 false(오류)를 반환한다.
+// scale이 유한한 값(무한대, NaN 제외)이고 0보다 크면 true(정상), 아니면 false(오류)를 반환한다.
 bool isValidScale(double scale) {
-    return scale > 0;
+    return std::isfinite(scale) && scale > 0;
 }
 
 int main() {
