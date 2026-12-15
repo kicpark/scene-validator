@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "& \"$env:CLAUDE_PROJECT_DIR\\scripts\\check-build.cmd\"; exit $LASTEXITCODE",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
