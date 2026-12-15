@@ -1,3 +1,15 @@
+# VS Code local settings
+.vscode/
+
+# MSVC build artifacts
+*.ilk
+*.pdb
+*.obj
+*.exe
+
+# Build directories
+build/
+
 # Prerequisites
 *.d
 
