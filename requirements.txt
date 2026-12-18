@@ -1,0 +1,3 @@
+# Runtime dependencies for end users (GUI).
+# Kept separate from requirements-dev.txt so a user environment does not need build tools.
+PySide6==6.12.1

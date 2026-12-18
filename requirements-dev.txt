@@ -1,0 +1,4 @@
+# Developer environment = runtime dependencies + build tools.
+# PyInstaller is only needed to build the distributable app, never at runtime.
+-r requirements.txt
+pyinstaller==6.22.3
