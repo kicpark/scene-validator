@@ -27,11 +27,12 @@
 
 ```text
 scene-validator/
-├── main.cpp                  # 명령줄 인자 처리, 내장 데이터, 실행 흐름
-├── scene.hpp                 # 공통 데이터 구조 (SceneObject)
-├── csv.hpp / csv.cpp         # CSV 읽기 및 파싱
-├── validator.hpp / .cpp      # 검증 규칙과 결과 출력
-├── tests.hpp / tests.cpp     # Self-test
+├── engine/                   # C++ 검증 엔진 소스
+│   ├── main.cpp              # 명령줄 인자 처리, 내장 데이터, 실행 흐름
+│   ├── scene.hpp             # 공통 데이터 구조 (SceneObject)
+│   ├── csv.hpp / csv.cpp     # CSV 읽기 및 파싱
+│   ├── validator.hpp / .cpp  # 검증 규칙과 결과 출력
+│   └── tests.hpp / tests.cpp # Self-test
 ├── scene.csv                 # CSV 입력 예시
 ├── README.md
 ├── CLAUDE.MD                 # 프로젝트 개발 규칙
@@ -52,12 +53,12 @@ scene-validator/
 `.hpp` 헤더 파일에는 다른 파일에서 사용할 선언을, `.cpp` 소스 파일에는 실제 구현을 둡니다. 화살표는 "왼쪽 파일이 오른쪽 헤더를 포함한다"는 뜻입니다.
 
 ```text
-main.cpp      -> scene.hpp, csv.hpp, validator.hpp, tests.hpp
-csv.cpp       -> csv.hpp
-validator.cpp -> validator.hpp
-tests.cpp     -> tests.hpp, scene.hpp, csv.hpp, validator.hpp
-csv.hpp       -> scene.hpp
-validator.hpp -> scene.hpp
+engine/main.cpp      -> scene.hpp, csv.hpp, validator.hpp, tests.hpp
+engine/csv.cpp       -> csv.hpp
+engine/validator.cpp -> validator.hpp
+engine/tests.cpp     -> tests.hpp, scene.hpp, csv.hpp, validator.hpp
+engine/csv.hpp       -> scene.hpp
+engine/validator.hpp -> scene.hpp
 ```
 
 ## 4. 빌드 및 실행 방법
@@ -66,7 +67,7 @@ validator.hpp -> scene.hpp
 
 ```bat
 if not exist build mkdir build
-cl /std:c++17 /EHsc /W4 /utf-8 /nologo main.cpp csv.cpp validator.cpp tests.cpp /Fo:build\ /Fe:build\scene-validator.exe
+cl /std:c++17 /EHsc /W4 /utf-8 /nologo engine\main.cpp engine\csv.cpp engine\validator.cpp engine\tests.cpp /Fo:build\ /Fe:build\scene-validator.exe
 ```
 
 소스 파일 4개를 모두 지정해야 합니다. 헤더(`.hpp`)는 `#include`로 포함되므로 명령에 적지 않습니다. `/utf-8`은 한글 주석이 있는 소스를 UTF-8로 읽게 합니다.
@@ -207,7 +208,7 @@ CSV error: line 2: quotes (") are not supported
 [`.claude/settings.json`](.claude/settings.json)의 `PostToolUse` Hook은 Claude Code가 `Edit` 또는 `Write` 도구를 사용한 뒤 [`scripts/check-build.cmd`](scripts/check-build.cmd)를 실행하도록 설정되어 있습니다.
 
 1. `cl.exe`를 확인합니다.
-2. `build/`에 소스 파일 4개(`main.cpp`, `csv.cpp`, `validator.cpp`, `tests.cpp`)를 컴파일합니다.
+2. `build/`에 소스 파일 4개(`engine/main.cpp`, `engine/csv.cpp`, `engine/validator.cpp`, `engine/tests.cpp`)를 컴파일합니다.
 3. `--self-test`를 실행합니다.
 4. 실패하면 종료 코드 `2`를, 성공하면 통과 메시지를 반환합니다.
 
