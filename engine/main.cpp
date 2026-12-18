@@ -1,9 +1,16 @@
-﻿#include <fstream>
+﻿#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 #include "csv.hpp"
+#include "json_output.hpp"
 #include "scene.hpp"
 #include "tests.hpp"
 #include "validator.hpp"
@@ -17,6 +24,22 @@ void printUsage() {
 }
 
 int main(int argc, char* argv[]) {
+    // JSON 모드: scene-validator --json -  (CSV는 stdin, 결과는 stdout)
+    if (argc >= 2 && std::string(argv[1]) == "--json") {
+        if (argc != 3 || std::string(argv[2]) != "-") {
+            std::cerr << "Usage: scene-validator --json -\n";
+            return 2;
+        }
+
+#ifdef _WIN32
+        // 텍스트 모드는 \n <-> \r\n 변환을 하므로 바이트 그대로 주고받도록 바이너리 모드로 바꾼다.
+        _setmode(_fileno(stdin), _O_BINARY);
+        _setmode(_fileno(stdout), _O_BINARY);
+#endif
+
+        return runJsonMode(std::cin, std::cout);
+    }
+
     if (argc > 2) {
         printUsage();
         return 2;
