@@ -11,11 +11,20 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXE = REPO_ROOT / "build" / "scene-validator.exe"
+VERSION_HPP = REPO_ROOT / "engine" / "version.hpp"
+
+
+def read_engine_version():
+    """engine/version.hpp 의 kVersion 값을 읽는다 (버전의 단일 출처)."""
+    text = VERSION_HPP.read_text(encoding="utf-8")
+    match = re.search(r'kVersion\s*=\s*"(\d+\.\d+\.\d+)"', text)
+    assert match, "kVersion not found in version.hpp"
+    return match.group(1)
 
 STATUS_EXIT = {"ok": 0, "validation_error": 1, "input_error": 2}
 HEADER = "name,scale\n"
 # --self-test의 그룹별 Passed 수: 점수 10, CSV 20, 검증 16, JSON 마지막 값
-EXPECTED_PASSED = [10, 20, 16, 61]
+EXPECTED_PASSED = [10, 20, 16, 62]
 
 
 def _reject_constant(name):
@@ -58,7 +67,7 @@ class JsonCliTest(unittest.TestCase):
         doc = strict_loads(text)
 
         self.assertEqual(doc["schema_version"], 1)
-        self.assertEqual(doc["engine_version"], "0.6")
+        self.assertEqual(doc["engine_version"], read_engine_version())
         self.assertEqual(doc["status"], expected_status)
         self.assertEqual(result.returncode, STATUS_EXIT[expected_status])
         self.check_schema(doc)
@@ -282,7 +291,7 @@ class JsonCliTest(unittest.TestCase):
     def test_legacy_no_argument(self):
         result = self.run_exe([])
         self.assertEqual(result.returncode, 1)
-        self.assertIn(b"Scene Validator v0.5", result.stdout)
+        self.assertIn(b"Scene Validator v" + read_engine_version().encode(), result.stdout)
 
     def test_legacy_self_test(self):
         result = self.run_exe(["--self-test"])
@@ -297,7 +306,16 @@ class JsonCliTest(unittest.TestCase):
     def test_legacy_usage_unchanged(self):
         result = self.run_exe(["--unknown"])
         self.assertEqual(result.returncode, 2)
-        self.assertNotIn(b"--json", result.stdout)
+        # 사용법에 --json - 안내가 포함되고, 이 경로의 stderr는 비어 있다.
+        self.assertIn(b"Usage: scene-validator [--self-test | --json - | <file.csv>]", result.stdout)
+        self.assertIn(b"  --json -       read CSV from stdin and write the result as JSON to stdout",
+                      result.stdout)
+        self.assertEqual(result.stderr, b"")
+
+    def test_engine_version_matches_version_hpp(self):
+        doc = self.run_json(HEADER + "SM_Car,1.0\n", "ok")
+        self.assertEqual(doc["engine_version"], read_engine_version())
+        self.assertEqual(doc["schema_version"], 1)
 
 
 if __name__ == "__main__":

@@ -17,10 +17,11 @@
 
 // 사용법을 출력한다.
 void printUsage() {
-    std::cout << "Usage: scene-validator [--self-test | <file.csv>]\n";
+    std::cout << "Usage: scene-validator [--self-test | --json - | <file.csv>]\n";
     std::cout << "  (no argument)  validate the built-in scene objects\n";
     std::cout << "  <file.csv>     validate the objects in a CSV file\n";
     std::cout << "  --self-test    run the built-in tests\n";
+    std::cout << "  --json -       read CSV from stdin and write the result as JSON to stdout\n";
 }
 
 int main(int argc, char* argv[]) {

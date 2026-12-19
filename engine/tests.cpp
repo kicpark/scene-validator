@@ -12,6 +12,7 @@
 #include "json_output.hpp"
 #include "scene.hpp"
 #include "validator.hpp"
+#include "version.hpp"
 
 namespace {
 
@@ -350,8 +351,8 @@ std::string expectedObject(int line, const std::string& name, const std::string&
 
 std::string expectedDocument(const std::string& status, int total, int valid, int error,
                              const std::vector<std::string>& objects) {
-    std::string text = "{\n  \"schema_version\": 1,\n  \"engine_version\": \"0.6\",\n  \"status\": \""
-                       + status + "\",\n  \"summary\": {\n    \"total\": " + std::to_string(total)
+    std::string text = std::string("{\n  \"schema_version\": 1,\n  \"engine_version\": \"") + kVersion
+                       + "\",\n  \"status\": \"" + status + "\",\n  \"summary\": {\n    \"total\": " + std::to_string(total)
                        + ",\n    \"valid\": " + std::to_string(valid) + ",\n    \"error\": "
                        + std::to_string(error) + "\n  },\n  \"objects\": [";
 
@@ -380,8 +381,8 @@ struct Utf8Case {
 int runJsonTests() {
     JsonTestCounter c;
     const std::string header = "name,scale\n";
-    const std::string head =
-        "{\n  \"schema_version\": 1,\n  \"engine_version\": \"0.6\",\n  \"status\": \"";
+    const std::string head = std::string("{\n  \"schema_version\": 1,\n  \"engine_version\": \"")
+                             + kVersion + "\",\n  \"status\": \"";
 
     std::cout << "\nRunning JSON self-test...\n";
 
@@ -580,6 +581,27 @@ int runJsonTests() {
         }
 
         c.check("csvErrorCodeName: non-empty and distinct", nonEmpty && names.size() == 8);
+    }
+
+    {
+        // 버전 문자열이 "숫자.숫자.숫자" 형식인지 확인한다 (값 자체는 고정하지 않는다).
+        const std::string version = kVersion;
+        int dots = 0;
+        bool digitBefore = false;  // 현재 구간에 숫자가 하나 이상 있는가
+        bool valid = !version.empty();
+
+        for (const char ch : version) {
+            if (ch >= '0' && ch <= '9') {
+                digitBefore = true;
+            } else if (ch == '.' && digitBefore) {
+                dots++;
+                digitBefore = false;
+            } else {
+                valid = false;
+            }
+        }
+
+        c.check("version: kVersion is digits.digits.digits", valid && dots == 2 && digitBefore);
     }
 
     std::cout << "\nPassed: " << c.passCount << "\n";

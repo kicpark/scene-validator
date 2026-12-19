@@ -5,6 +5,8 @@
 #include <map>
 #include <ostream>
 
+#include "version.hpp"
+
 namespace {
 
 // 이름이 "SM_"으로 시작하고, 그 뒤에 ASCII 영문자, 숫자, 밑줄이
@@ -112,7 +114,7 @@ int validateScene(const std::vector<SceneObject>& objects, std::ostream& out) {
     int validCount = 0;
     int errorCount = 0;
 
-    out << "Scene Validator v0.5\n\n";
+    out << "Scene Validator v" << kVersion << "\n\n";
 
     for (std::size_t i = 0; i < objects.size(); i++) {
         out << "Object: " << objects[i].name << " (scale: " << objects[i].scale << ")\n";

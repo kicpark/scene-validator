@@ -9,16 +9,15 @@
 #include "csv.hpp"
 #include "scene.hpp"
 #include "validator.hpp"
+#include "version.hpp"
 
 namespace {
-
-const char* const kEngineVersion = "0.6";
 
 // 모든 JSON 출력이 공통으로 시작하는 부분
 void writeHeader(std::ostream& out, const char* status) {
     out << "{\n";
     out << "  \"schema_version\": 1,\n";
-    out << "  \"engine_version\": \"" << kEngineVersion << "\",\n";
+    out << "  \"engine_version\": \"" << kVersion << "\",\n";
     out << "  \"status\": \"" << status << "\",\n";
 }
 
