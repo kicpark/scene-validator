@@ -184,10 +184,29 @@ def _draw_save(painter: QPainter, s: float, color: QColor) -> None:
                                     QPointF(s * 0.86, s * 0.86), QPointF(s * 0.86, s * 0.66)]))
 
 
+def _draw_document(painter: QPainter, s: float, color: QColor) -> None:
+    """A sheet with a folded corner and two text lines ("example file")."""
+    painter.setPen(_pen(color, s * 0.09))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    sheet = QPainterPath()
+    sheet.moveTo(s * 0.20, s * 0.10)
+    sheet.lineTo(s * 0.60, s * 0.10)
+    sheet.lineTo(s * 0.80, s * 0.30)
+    sheet.lineTo(s * 0.80, s * 0.90)
+    sheet.lineTo(s * 0.20, s * 0.90)
+    sheet.closeSubpath()
+    painter.drawPath(sheet)
+    painter.drawPolyline(QPolygonF([QPointF(s * 0.60, s * 0.10), QPointF(s * 0.60, s * 0.30),
+                                    QPointF(s * 0.80, s * 0.30)]))
+    painter.drawLine(QPointF(s * 0.34, s * 0.52), QPointF(s * 0.66, s * 0.52))
+    painter.drawLine(QPointF(s * 0.34, s * 0.70), QPointF(s * 0.66, s * 0.70))
+
+
 @lru_cache(maxsize=None)
 def toolbar_icon(kind: str) -> QIcon:
-    """16px single-color icon ("folder", "reload" or "save"), light when enabled, gray when disabled."""
-    draw = {"folder": _draw_folder, "reload": _draw_reload, "save": _draw_save}[kind]
+    """16px single-color icon ("folder", "reload", "save" or "document"), light when enabled, gray when disabled."""
+    draw = {"folder": _draw_folder, "reload": _draw_reload, "save": _draw_save,
+            "document": _draw_document}[kind]
     icon = QIcon()
     for ratio in (1.0, 2.0, 3.0):
         icon.addPixmap(_draw_pixmap(lambda p, s: draw(p, s, TEXT_COLOR), 16, ratio), QIcon.Mode.Normal)

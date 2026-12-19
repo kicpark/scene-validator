@@ -51,6 +51,17 @@ EXPORT_CLOSE_WAIT_MS = 10000  # upper limit for waiting for a cancelled save whe
 
 STATE_IDLE, STATE_VALIDATING, STATE_RESULT, STATE_ERROR = "idle", "validating", "result", "error"
 PAGE_HOME, PAGE_RESULT = 0, 1
+
+# Examples of the "예제 파일로 체험하기" menu: key, menu text, file name in the samples folder.
+# Only the file is chosen here; what the check finds is always decided by the engine.
+SAMPLE_VALID, SAMPLE_INVALID, SAMPLE_FIXED, SAMPLE_MALFORMED = "valid", "invalid", "fixed", "malformed"
+SAMPLE_FILES: tuple[tuple[str, str, str], ...] = (
+    (SAMPLE_VALID, "정상 데이터", "01_valid_scene.csv"),
+    (SAMPLE_INVALID, "오류가 포함된 데이터", "02_invalid_scene.csv"),
+    (SAMPLE_FIXED, "오류를 수정한 데이터", "03_fixed_scene.csv"),
+    (SAMPLE_MALFORMED, "잘못된 파일 형식", "04_malformed_scene.csv"),
+)
+
 BODY_RESULT, BODY_PROBLEM, BODY_BUSY = 0, 1, 2
 
 # Threads that did not stop in time must stay referenced: destroying a running QThread crashes.
@@ -58,18 +69,18 @@ BODY_RESULT, BODY_PROBLEM, BODY_BUSY = 0, 1, 2
 _STUCK_THREADS: list[ValidationThread | ExportThread] = []
 
 
-def find_sample_path() -> Optional[Path]:
-    """Locate the bundled example CSV (samples/scene.csv, else the repository's scene.csv)."""
+def find_samples_dir() -> Optional[Path]:
+    """Locate the folder with the bundled example CSV files (the "samples" folder)."""
     repo = Path(__file__).resolve().parents[1]
     candidates: list[Path] = []
     if getattr(sys, "frozen", False):
         meipass = getattr(sys, "_MEIPASS", None)
         if meipass:
-            candidates.append(Path(meipass) / "samples" / "scene.csv")
-        candidates.append(Path(sys.executable).resolve().parent / "samples" / "scene.csv")
-    candidates += [repo / "samples" / "scene.csv", repo / "scene.csv"]
+            candidates.append(Path(meipass) / "samples")
+        candidates.append(Path(sys.executable).resolve().parent / "samples")
+    candidates.append(repo / "samples")
     for candidate in candidates:
-        if candidate.is_file():
+        if candidate.is_dir():
             return candidate
     return None
 
@@ -79,13 +90,13 @@ class MainWindow(QMainWindow):
     export_finished = Signal()  # emitted after every save, success or failure (not when closing)
 
     def __init__(self, engine_client: Optional[EngineClient] = None,
-                 sample_path: Optional[Path] = None, clock: timing.Clock = timing.DEFAULT_CLOCK,
+                 samples_dir: Optional[Path] = None, clock: timing.Clock = timing.DEFAULT_CLOCK,
                  now: Callable[[], datetime] = datetime.now) -> None:
         super().__init__()
         self._clock = clock  # time.perf_counter in the app; a fake clock in tests
         self._now = now  # wall clock, only used for the default report file name
         self._client = engine_client or EngineClient(timeout_seconds=ENGINE_TIMEOUT_SECONDS)
-        self._sample_path = sample_path if sample_path is not None else find_sample_path()
+        self._samples_dir = samples_dir if samples_dir is not None else find_samples_dir()
         self._state = STATE_IDLE
         self._thread: Optional[ValidationThread] = None
         self._generation = 0
@@ -150,7 +161,8 @@ class MainWindow(QMainWindow):
             self._make_shortcut("Ctrl+F", self._focus_search),
         ]
         self._apply_compact(False)
-        self.setTabOrder(self.save_button, self.choose_button)
+        self.setTabOrder(self.save_button, self.sample_button)
+        self.setTabOrder(self.sample_button, self.choose_button)
         self.setTabOrder(self.choose_button, self.rescan_button)
         self.setTabOrder(self.rescan_button, self.filter_buttons[FILTER_ALL])
         self.setTabOrder(self.filter_buttons[FILTER_ALL], self.filter_buttons[FILTER_OK])
@@ -213,7 +225,14 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.hero_text)
         self.drop_zone = DropZone()
         self.drop_zone.choose_button.clicked.connect(self.choose_file)
-        self.drop_zone.sample_button.clicked.connect(self.open_sample)
+        self.sample_menu = QMenu(self.drop_zone.sample_button)
+        self.sample_actions: dict[str, QAction] = {}
+        for key, text, _file_name in SAMPLE_FILES:
+            action = self.sample_menu.addAction(text)
+            action.triggered.connect(lambda _checked=False, key=key: self.open_sample(key))
+            self.sample_actions[key] = action
+        self.drop_zone.sample_button.setMenu(self.sample_menu)
+        self.drop_zone.sample_button.setToolTip("예제 파일을 골라 바로 검사해 볼 수 있습니다.")
         self.drop_zone.setMaximumHeight(DROP_ZONE_MAX_HEIGHT)
         layout.addWidget(self.drop_zone, 1)
 
@@ -290,6 +309,11 @@ class MainWindow(QMainWindow):
         self.save_menu.aboutToShow.connect(self._update_save_menu)
         self.save_button.setMenu(self.save_menu)
         top.addWidget(self.save_button)
+        # Same menu as the start screen's button: the result screen has no way back to the start screen.
+        self.sample_button = QPushButton(toolbar_icon("document"), "예제 열기")
+        self.sample_button.setToolTip("예제 파일을 골라 바로 검사해 볼 수 있습니다.")
+        self.sample_button.setMenu(self.sample_menu)
+        top.addWidget(self.sample_button)
         self.choose_button = QPushButton(toolbar_icon("folder"), "다른 파일 선택")
         self.choose_button.setToolTip("다른 CSV 파일을 선택합니다 (Ctrl+O)")
         self.rescan_button = QPushButton(toolbar_icon("reload"), "다시 검사")
@@ -479,12 +503,19 @@ class MainWindow(QMainWindow):
         if name:
             self.open_file(Path(name))
 
-    def open_sample(self) -> None:
-        if self._sample_path is None or not self._sample_path.is_file():
-            self.notice.show_message("error", "예제 파일(scene.csv)을 찾을 수 없습니다. "
-                                              "프로그램을 다시 설치하거나, 직접 CSV 파일을 선택해 주세요.")
+    def open_sample(self, key: str = SAMPLE_INVALID) -> None:
+        """Check one of the bundled examples. It goes through open_file like every other file."""
+        if self._notify_if_busy():  # "busy" wins over "file missing" (same rule as open_file)
             return
-        self.open_file(self._sample_path, is_sample=True)
+        entry = next((item for item in SAMPLE_FILES if item[0] == key), None)
+        if entry is None:
+            raise ValueError("unknown sample: %r" % (key,))
+        path = self._samples_dir / entry[2] if self._samples_dir is not None else None
+        if path is None or not path.is_file():
+            self.notice.show_message("error", "예제 파일(%s)을 찾을 수 없습니다. "
+                                              "프로그램을 다시 설치하거나, 직접 CSV 파일을 선택해 주세요." % entry[1])
+            return
+        self.open_file(path, is_sample=True)
 
     def open_file(self, path: Path | str, is_sample: bool = False) -> bool:
         """Single entry point for dialog / drop / sample / command line. True if a check started."""
@@ -609,7 +640,7 @@ class MainWindow(QMainWindow):
     def _display_name(self) -> str:
         if self._current_path is None:
             return ""
-        return "scene.csv (예제)" if self._is_sample else self._current_path.name
+        return self._current_path.name + (" (예제)" if self._is_sample else "")
 
     def _accept_signal(self, generation: int) -> bool:
         """True if the signal belongs to the check that is running now; then the thread is joined.
@@ -934,6 +965,7 @@ class MainWindow(QMainWindow):
         self.rescan_button.setEnabled(not busy)
         self.drop_zone.choose_button.setEnabled(not busy)
         self.drop_zone.sample_button.setEnabled(not busy)
+        self.sample_button.setEnabled(not busy)
         result = self._result
         can_save = (self._state == STATE_RESULT and not self._saving and result is not None
                     and result.summary is not None and result.summary.total > 0)

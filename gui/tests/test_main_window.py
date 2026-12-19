@@ -28,7 +28,7 @@ from gui.app import load_stylesheet
 from gui.engine_client import EngineClient
 from gui.main_window import (
     BUSY_TEXT, CLOSE_GRACE_SECONDS, CLOSE_WAIT_MS, ENGINE_TIMEOUT_SECONDS, SEGMENT_EXTRA_WIDTH,
-    MainWindow, find_sample_path,
+    MainWindow, find_samples_dir,
 )
 from gui.messages_ko import validation_message
 from gui.models import ObjectResult, ValidationSummary
@@ -82,8 +82,8 @@ class MainWindowTest(unittest.TestCase):
         pump(10)
         self._tmp.cleanup()
 
-    def make_window(self, client=None, sample=None) -> MainWindow:
-        window = MainWindow(client or EngineClient(ENGINE, timeout_seconds=20), sample_path=sample)
+    def make_window(self, client=None, samples_dir=None) -> MainWindow:
+        window = MainWindow(client or EngineClient(ENGINE, timeout_seconds=20), samples_dir=samples_dir)
         window.show()
         self.windows.append(window)
         return window
@@ -291,17 +291,21 @@ class MainWindowTest(unittest.TestCase):
         self.assertEqual(window.result.summary.total, 2)
         self.assertEqual(window.file_label.full_text(), "한글 파일.csv")
 
-    def test_sample_button_uses_sample_file(self):
-        sample = self.write("scene.csv", MIXED)
-        window = self.make_window(sample=sample)
-        window.drop_zone.sample_button.click()
+    def test_sample_button_opens_menu_and_menu_item_uses_sample_file(self):
+        # The button now opens a menu of four examples (see test_samples.py for all of them).
+        folder = self.dir / "samples"
+        folder.mkdir()
+        self.write("02_invalid_scene.csv", MIXED, folder)
+        window = self.make_window(samples_dir=folder)
+        self.assertIs(window.drop_zone.sample_button.menu(), window.sample_menu)
+        window.sample_actions["invalid"].trigger()
         wait_finished(window)
         self.assertEqual(window.state, "result")
-        self.assertEqual(window.file_label.full_text(), "scene.csv (예제)")
+        self.assertEqual(window.file_label.full_text(), "02_invalid_scene.csv (예제)")
 
-    def test_repository_sample_exists_and_missing_sample_notice(self):
-        self.assertIsNotNone(find_sample_path())
-        window = self.make_window(sample=self.dir / "nope.csv")
+    def test_repository_samples_exist_and_missing_sample_notice(self):
+        self.assertIsNotNone(find_samples_dir())
+        window = self.make_window(samples_dir=self.dir / "nope")
         window.open_sample()
         self.assertEqual(window.state, "idle")
         self.assertIn("예제 파일", window.notice.label.text())
@@ -716,7 +720,7 @@ class MainWindowTest(unittest.TestCase):
         return {s.key().toString(): s for s in window.findChildren(QShortcut)}
 
     def test_shortcuts(self):
-        window = self.make_window(sample=self.write("scene.csv", MIXED))
+        window = self.make_window()
         keys = self.shortcuts(window)
         self.assertEqual(set(keys), {"Ctrl+O", "F5", "Ctrl+F"})
         self.assertIn("Ctrl+O", window.choose_button.toolTip())
@@ -780,7 +784,8 @@ class MainWindowTest(unittest.TestCase):
 
     def test_toolbar_icons_are_drawn_single_color_icons(self):
         window = self.make_window()
-        for button in (window.choose_button, window.rescan_button):
+        for button in (window.choose_button, window.rescan_button, window.sample_button,
+                       window.save_button):
             icon = button.icon()
             normal = icon.pixmap(16, 16).toImage()
             disabled = icon.pixmap(16, 16, mode=icon.Mode.Disabled).toImage()

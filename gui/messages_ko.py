@@ -283,8 +283,14 @@ def _duplicate_guide(obj: ObjectResult, general: Message,
            "번호를 붙일 때는 CSV에 이미 있는 다른 이름과 겹치지 않게 하세요." % obj.line)
     # A descriptive example on purpose: we only know the duplicated names, not every name in the file,
     # so a concrete new name could collide with an existing one.
-    is_plain = bool(obj.name) and all(_NAME_CHAR_RE.fullmatch(ch) for ch in obj.name)
-    base = obj.name if is_plain else NAME_EXAMPLE
+    # The base of "<base>_01, <base>_02" must itself follow the naming rule. This only chooses the
+    # wording of the example (it never re-judges validity): when the ENGINE also flagged INVALID_NAME,
+    # the base is the corrected name that the name guide of this same object proposes.
+    if "INVALID_NAME" in obj.errors:
+        base = _name_guide(obj, validation_message("INVALID_NAME")).example or NAME_EXAMPLE
+    else:
+        is_plain = bool(obj.name) and all(_NAME_CHAR_RE.fullmatch(ch) for ch in obj.name)
+        base = obj.name if is_plain else NAME_EXAMPLE
     example = "%s_01, %s_02 처럼 줄마다 서로 다른 이름" % (base, base)
     return ErrorGuide("DUPLICATE_NAME", general.title, cause, fix, example, obj.name, True, general.cause, general.fix)
 

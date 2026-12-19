@@ -218,6 +218,16 @@ class SaveTest(unittest.TestCase):
             self.skipTest("symbolic links need a privilege here")
         self.assert_refused(link)
 
+    def test_symbolic_link_resolution_is_refused_without_a_real_link(self):
+        # Runs everywhere (a real symbolic link needs a privilege on Windows, see the test above):
+        # the operating system's answer "this name resolves to the source file" is simulated.
+        link = self.dir / "sym.csv"  # does not exist, so only the resolved path can match
+        real_realpath = os.path.realpath
+        with mock.patch("gui.exporter.os.path.realpath",
+                        side_effect=lambda p: str(self.source) if Path(p).name == "sym.csv"
+                        else real_realpath(p)):
+            self.assert_refused(link)
+
     @unittest.skipUnless(sys.platform == "win32", "junctions exist on Windows only")
     def test_directory_junction_to_the_source_folder_is_refused(self):
         import subprocess

@@ -3,3 +3,6 @@
 
 # Windows batch scripts must keep CRLF line endings (cmd.exe parser requires it)
 scripts/*.cmd text eol=crlf
+
+# Sample CSVs are compared byte-for-byte by tests; keep LF line endings on every checkout
+samples/*.csv text eol=lf

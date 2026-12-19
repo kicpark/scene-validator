@@ -172,6 +172,30 @@ class ConcreteGuideTest(unittest.TestCase):
         self.assertIn("외 5곳", many.cause)
         self.assertNotIn("개번째", many.cause)
 
+    def test_duplicate_example_always_follows_the_naming_rule(self):
+        # base name: valid SM_ name as is; invalid name -> the name guide's corrected name; else SM_Tree
+        rule = re.compile(r"SM_[A-Za-z0-9_]+")
+        cases = [  # (name, errors, expected base)
+            ("SM_Tree", ("DUPLICATE_NAME",), "SM_Tree"),
+            ("Car_Taxi", ("INVALID_NAME", "DUPLICATE_NAME"), "SM_Car_Taxi"),
+            ("sm_Bench_01", ("INVALID_NAME", "DUPLICATE_NAME"), "SM_Bench_01"),
+            ("SM_Bench Wood", ("INVALID_NAME", "DUPLICATE_NAME"), "SM_Bench_Wood"),
+            ("SM-Trash-Bin", ("INVALID_NAME", "DUPLICATE_NAME"), None),  # name guide itself proposes "SM_SM_Trash_Bin"
+            ("SM_쓰레기통", ("INVALID_NAME", "DUPLICATE_NAME"), "SM_Tree"),
+            ("한글 이름", ("INVALID_NAME", "DUPLICATE_NAME"), "SM_Tree"),
+            ("SM_", ("INVALID_NAME", "DUPLICATE_NAME"), "SM_Tree"),
+        ]
+        for name, errors, base in cases:
+            guides = self.one(name, "1", *errors, line=5, duplicates={name: (5, 30)})
+            guide = guides[-1]
+            self.assertEqual(guide.code, "DUPLICATE_NAME", name)
+            if base is not None:
+                self.assertEqual(guide.example, "%s_01, %s_02 처럼 줄마다 서로 다른 이름" % (base, base), name)
+            names = re.findall(r"(\S+_0[12])", guide.example)
+            self.assertEqual(len(names), 2, name)
+            for example in names:
+                self.assertTrue(rule.fullmatch(example), name)  # fullmatch: the whole example follows the rule
+
     def test_duplicate_index_comes_only_from_engine_flags(self):
         from gui.messages_ko import duplicate_line_index
         from gui.models import ObjectResult as O
