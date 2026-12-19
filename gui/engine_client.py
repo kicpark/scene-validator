@@ -41,8 +41,8 @@ _NORMAL_EXIT_CODES = (0, 1, 2)  # all three are well-defined engine answers
 def find_engine_path(explicit: Union[Path, str, None] = None) -> Path:
     """Locate the engine executable.
 
-    Priority: 1) explicit argument, 2) env var SCENE_VALIDATOR_ENGINE,
-    3) packaged (PyInstaller) layout, 4) repository build/ folder.
+    Priority: 1) explicit argument, 2) env var SCENE_VALIDATOR_ENGINE (not used when running as a
+    packaged PyInstaller app), 3) packaged (PyInstaller) layout, 4) repository build/ folder.
     An explicitly given path (1, 2) never falls back to other candidates.
     """
     if explicit is not None:
@@ -51,7 +51,8 @@ def find_engine_path(explicit: Union[Path, str, None] = None) -> Path:
             return path
         raise EngineNotFoundError("engine not found at explicit path: %s" % path, (str(path),))
 
-    env_value = os.environ.get(ENGINE_ENV_VAR)
+    # In the packaged app the env var is ignored: only the bundled engine may be used.
+    env_value = None if getattr(sys, "frozen", False) else os.environ.get(ENGINE_ENV_VAR)
     if env_value:
         path = Path(env_value)
         if path.is_file():

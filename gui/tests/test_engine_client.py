@@ -256,6 +256,32 @@ class EnginePathTest(unittest.TestCase):
             os.environ.pop(ENGINE_ENV_VAR, None)
             self.assertEqual(find_engine_path(), exe)
 
+    def test_frozen_ignores_env_var(self):
+        bundled = self.touch("bundle", "engine", "scene-validator.exe")
+        other = self.touch("other.exe")
+        with mock.patch.dict(os.environ, {ENGINE_ENV_VAR: str(other)}), \
+                mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(sys, "_MEIPASS", str(self.tmp / "bundle"), create=True):
+            self.assertEqual(find_engine_path(), bundled)
+
+    def test_frozen_ignores_missing_env_path_too(self):
+        bundled = self.touch("bundle", "engine", "scene-validator.exe")
+        with mock.patch.dict(os.environ, {ENGINE_ENV_VAR: str(self.tmp / "nope.exe")}), \
+                mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(sys, "_MEIPASS", str(self.tmp / "bundle"), create=True):
+            self.assertEqual(find_engine_path(), bundled)
+
+    def test_frozen_explicit_path_still_wins(self):
+        explicit = self.touch("explicit.exe")
+        with mock.patch.object(sys, "frozen", True, create=True):
+            self.assertEqual(find_engine_path(explicit), explicit)
+
+    def test_not_frozen_env_var_still_used(self):
+        env = self.touch("env.exe")
+        with mock.patch.dict(os.environ, {ENGINE_ENV_VAR: str(env)}):
+            self.assertFalse(getattr(sys, "frozen", False))
+            self.assertEqual(find_engine_path(), env)
+
     def test_frozen_next_to_executable(self):
         exe = self.touch("app", "engine", "scene-validator.exe")
         with mock.patch.dict(os.environ), mock.patch.object(sys, "frozen", True, create=True), \
