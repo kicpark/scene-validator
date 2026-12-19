@@ -2,9 +2,38 @@
 # PyInstaller build recipe ("spec") for the Windows app.
 # Run through scripts\package.cmd (it builds the C++ release engine first).
 # Result: dist\SceneValidator\SceneValidator.exe + dist\SceneValidator\_internal\ (one-folder build).
+import sys
 from pathlib import Path
 
+from PyInstaller.utils.win32.versioninfo import (
+    FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo,
+)
+
 ROOT = Path(SPECPATH)  # SPECPATH = folder of this spec file (the repository root)
+sys.path.insert(0, str(ROOT))
+from gui import __version__  # single source of the product version (gui/__init__.py has no Qt import)
+
+# "x.y.z" becomes four numbers (x, y, z, 0): Windows file versions always have four parts.
+VERSION_QUAD = (tuple(int(part) for part in __version__.split(".")) + (0, 0, 0, 0))[:4]
+VERSION_TEXT = ".".join(str(part) for part in VERSION_QUAD)
+# Windows file properties (right click on the exe -> Properties -> Details), built from __version__.
+VERSION_INFO = VSVersionInfo(
+    ffi=FixedFileInfo(filevers=VERSION_QUAD, prodvers=VERSION_QUAD, mask=0x3F, flags=0x0,
+                      OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+    kids=[
+        StringFileInfo([StringTable("040904B0", [
+            StringStruct("CompanyName", ""),
+            StringStruct("FileDescription", "Scene Validator - 3D object name and scale checker"),
+            StringStruct("FileVersion", VERSION_TEXT),
+            StringStruct("InternalName", "SceneValidator"),
+            StringStruct("OriginalFilename", "SceneValidator.exe"),
+            StringStruct("ProductName", "Scene Validator"),
+            StringStruct("ProductVersion", VERSION_TEXT),
+        ])]),
+        VarFileInfo([VarStruct("Translation", [1033, 1200])]),
+    ],
+)
+
 ENGINE = ROOT / "build" / "release" / "scene-validator.exe"
 if not ENGINE.is_file():
     raise SystemExit("release engine missing: %s (run scripts\\build-engine-release.cmd)" % ENGINE)
@@ -86,6 +115,6 @@ exe = EXE(
     upx=False,
     console=False,  # --windowed: no console window
     icon=str(ROOT / "packaging" / "SceneValidator.ico"),
-    version=str(ROOT / "packaging" / "version_info.txt"),
+    version=VERSION_INFO,
 )
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="SceneValidator")

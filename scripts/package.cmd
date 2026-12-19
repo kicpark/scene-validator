@@ -20,8 +20,8 @@ if errorlevel 1 goto :icon_failed
 
 echo [PACKAGE] Step 3/4: PyInstaller (this takes about a minute)
 if exist dist\SceneValidator rmdir /s /q dist\SceneValidator
-if exist dist\SceneValidator-v0.6.0-Windows-x64.zip del /q dist\SceneValidator-v0.6.0-Windows-x64.zip
-if exist dist\SceneValidator-v0.6.0-Windows-x64.zip.sha256 del /q dist\SceneValidator-v0.6.0-Windows-x64.zip.sha256
+"%PY%" -I scripts\package_finish.py --clean
+if errorlevel 1 goto :clean_failed
 "%PY%" -I -m PyInstaller --noconfirm --clean --workpath build\pyinstaller --distpath dist SceneValidator.spec
 if errorlevel 1 goto :pyinstaller_failed
 
@@ -43,6 +43,9 @@ echo [PACKAGE] Icon creation failed. 1>&2
 exit /b 2
 :pyinstaller_failed
 echo [PACKAGE] PyInstaller failed. 1>&2
+exit /b 2
+:clean_failed
+echo [PACKAGE] Could not delete the previous ZIP files. 1>&2
 exit /b 2
 :finish_failed
 echo [PACKAGE] Packaging the documents or ZIP failed. 1>&2

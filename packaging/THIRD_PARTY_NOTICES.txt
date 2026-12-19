@@ -1,9 +1,9 @@
-Scene Validator 0.6.0 - Third-party notices / 서드파티 구성 요소 고지
+Scene Validator {VERSION} - Third-party notices / 서드파티 구성 요소 고지
 
-This program bundles the components below. License files copied from the
-installed packages are in the "licenses" folder next to this file.
-이 프로그램에는 아래 구성 요소가 포함되어 있습니다. 설치된 패키지에서 가져온
-라이선스 파일은 이 파일 옆의 licenses 폴더에 있습니다.
+This program bundles the components below. Their license files are in the
+"licenses" folder next to this file.
+이 프로그램에는 아래 구성 요소가 포함되어 있습니다. 라이선스 파일은 이 파일 옆의
+licenses 폴더에 있습니다.
 
 1. Qt 6 (6.12.1) and Qt for Python: PySide6 / shiboken6 (6.12.1)
    Used for the window and widgets (QtCore, QtGui, QtWidgets only).
@@ -13,12 +13,13 @@ installed packages are in the "licenses" folder next to this file.
    The package also carries the file LicenseRef-Qt-Commercial.txt (commercial license notice).
    This distribution uses Qt/PySide6 under the LGPL-3.0 option of that expression.
    Texts in the licenses folder:
-     - Qt-LGPL-3.0.txt  (GNU Lesser General Public License, Version 3, 29 June 2007)
-     - Qt-GPL-3.0.txt   (GNU General Public License, Version 3, 29 June 2007;
-                         the LGPL-3.0 is written as additions to this license)
+     - LGPL-3.0.txt  (GNU Lesser General Public License, Version 3, 29 June 2007)
+     - GPL-3.0.txt   (GNU General Public License, Version 3, 29 June 2007;
+                      the LGPL-3.0 is written as additions to this license)
      - Qt-PySide6-LicenseRef-Qt-Commercial.txt (notice shipped inside the PySide6 package)
-   (The LGPL and GPL texts are not inside the PySide6 packages. They were copied from
-   license files of other software installed on the build computer; see licenses\SOURCES.txt.)
+   (The LGPL and GPL texts are not inside the PySide6 packages. They are the original texts
+   obtained from the official site gnu.org and kept in the source repository under
+   packaging/licenses/; licenses\SOURCES.md lists the download address and SHA256 of each.)
    Replaceable libraries: Qt6Core.dll, Qt6Gui.dll and Qt6Widgets.dll are separate files in
    _internal\PySide6\ and are loaded dynamically; they are not merged into SceneValidator.exe.
    Source code locations written in the package metadata:
