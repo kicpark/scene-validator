@@ -47,7 +47,11 @@ QPushButton[segment]:checked:focus { border-color: #DBEAFE; }
 QFrame#dropZone { background: #222630; border: 2px dashed #3B414D; border-radius: 12px; }
 QFrame#dropZone:hover { border-color: #3B82F6; background: #232A3A; }
 QFrame#dropZone[dragActive="true"] { border: 2px dashed #3B82F6; background: #26324A; }
-QLabel#dropTitle { font-size: 15pt; font-weight: bold; }
+QLabel#dropTitle { font-size: 13pt; font-weight: bold; }
+QLabel#heroTitle { font-size: 20pt; font-weight: bold; }
+QLabel#heroText { color: #94A3B8; font-size: 11pt; }
+QFrame#featureCard { background: #282E3A; border: 1px solid #3B414D; border-radius: 8px; }
+QLabel#featureTitle { font-weight: bold; }
 QFrame#footer { background: #222630; border: 1px solid #3B414D; border-radius: 8px; }
 QLabel#footerStrong { color: #34D399; font-weight: bold; }
 
@@ -55,11 +59,20 @@ QLabel#footerStrong { color: #34D399; font-weight: bold; }
 QFrame#notice { border-radius: 8px; border: 1px solid #3B414D; background: #282E3A; }
 QFrame#notice[level="info"] { border-color: #3B82F6; background: #1F2A40; }
 QFrame#notice[level="error"] { border-color: #FB7185; background: #3A222A; }
+QFrame#notice[level="success"] { border-color: #34D399; background: #12382D; }
+QPushButton#noticeAction { padding: 4px 12px; }
 QToolButton#noticeClose { border: none; color: #94A3B8; padding: 4px 8px; }
 QToolButton#noticeClose:hover { color: #F1F5F9; }
 
 /* ---- result screen ---- */
 QLabel#fileName { font-size: 12pt; font-weight: bold; }
+QLabel#doneStatus { font-weight: bold; }
+QLabel#doneStatus[kind="done"] { color: #34D399; }
+QLabel#doneStatus[kind="stopped"] { color: #FB7185; }
+QMenu { background: #282E3A; border: 1px solid #3B414D; border-radius: 6px; padding: 4px; }
+QMenu::item { padding: 8px 24px; border-radius: 4px; }
+QMenu::item:selected { background: #2B4570; }
+QPushButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 8px; }
 QProgressBar { background: #282E3A; border: none; border-radius: 4px; max-height: 8px; min-height: 8px; }
 QProgressBar::chunk { background: #3B82F6; border-radius: 4px; }
 

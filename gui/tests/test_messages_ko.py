@@ -76,3 +76,114 @@ class MessagesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConcreteGuideTest(unittest.TestCase):
+    """describe_errors only picks wording for what the engine reported; it never judges validity."""
+
+    @staticmethod
+    def one(name, scale, *codes, line=3, duplicates=None):
+        from gui.messages_ko import describe_errors
+        from gui.models import ObjectResult
+        return describe_errors(ObjectResult(line, name, scale, tuple(codes)), duplicates)
+
+    def test_object_without_engine_errors_gets_no_guide(self):
+        self.assertEqual(self.one("SM_A", "0"), ())  # even a "bad looking" value: the engine said nothing
+        self.assertEqual(self.one("bad name", "-1"), ())
+
+    def test_scale_cases_are_told_apart(self):
+        expectations = [
+            ("0.0", "0으로"), ("0", "0으로"), ("-0.0", "0으로"), ("0e5", "0으로"),
+            ("-2.0", "음수(-2.0)"), ("-1e-3", "음수"),
+            ("nan", "NaN"), ("NaN", "NaN"), ("-nan", "NaN"),
+            ("inf", "무한대(inf)"), ("Infinity", "무한대"), ("+inf", "무한대"),
+            ("-inf", "음의 무한대(-inf)"),
+        ]
+        for text, expected in expectations:
+            guide, = self.one("SM_A", text, "INVALID_SCALE", line=3)
+            self.assertTrue(guide.specific, text)
+            self.assertIn(expected, guide.cause, text)
+            self.assertIn("3번째 줄", guide.fix, text)
+            self.assertEqual(guide.example, "1.0")
+            self.assertEqual(guide.current_value, text)
+            assert_korean(self, type(validation_message("INVALID_SCALE"))(guide.title, guide.cause, guide.fix))
+
+    def test_cases_do_not_mix_up(self):
+        zero, = self.one("SM_A", "0.0", "INVALID_SCALE")
+        self.assertNotIn("음수", zero.cause)
+        negative, = self.one("SM_A", "-2.0", "INVALID_SCALE")
+        self.assertNotIn("0으로", negative.cause)
+        nan, = self.one("SM_A", "nan", "INVALID_SCALE")
+        self.assertNotIn("무한대", nan.cause)
+        inf, = self.one("SM_A", "inf", "INVALID_SCALE")
+        self.assertNotIn("음의", inf.cause)
+
+    def test_unexpected_scale_text_gets_the_general_guide(self):
+        for text in ("1.5", "weird", "0x0", "nan(1)", "", "1_0", "١٢"):
+            guide, = self.one("SM_A", text, "INVALID_SCALE")
+            self.assertFalse(guide.specific, text)
+            self.assertEqual(guide.cause, validation_message("INVALID_SCALE").cause)
+            self.assertIn(validation_message("INVALID_SCALE").fix, guide.fix)
+            self.assertIsNone(guide.example)
+
+    def test_name_cases(self):
+        guide, = self.one("bad name", "1", "INVALID_NAME")
+        self.assertIn('"SM_"로 시작하지 않습니다', guide.cause)
+        self.assertIn("4번째 글자 공백", guide.cause)
+        self.assertEqual(guide.example, "SM_bad_name")
+        guide, = self.one("sm_tree", "1", "INVALID_NAME")
+        self.assertIn("대문자", guide.cause)
+        self.assertEqual(guide.example, "SM_tree")
+        guide, = self.one("SM_a-b", "1", "INVALID_NAME")
+        self.assertIn("5번째 글자 하이픈(-)", guide.cause)
+        self.assertEqual(guide.example, "SM_a_b")
+        guide, = self.one("SM_", "1", "INVALID_NAME")
+        self.assertIn("뒤에", guide.cause)
+        self.assertEqual(guide.example, "SM_Tree")
+        guide, = self.one("SM_나무", "1", "INVALID_NAME")
+        self.assertIn("한글(나)", guide.cause)
+        guide, = self.one("Tree", "1", "INVALID_NAME")
+        self.assertEqual(guide.example, "SM_Tree")
+        guide, = self.one("나무", "1", "INVALID_NAME")
+        self.assertEqual(guide.example, "SM_Tree")  # no certain fix for Korean text: general example
+        for name in ("SM_나무", "SM_😀", "sm_나무", "😀", "SM_a나"):  # no meaningless "SM___" examples
+            guide, = self.one(name, "1", "INVALID_NAME")
+            self.assertEqual(guide.example, "SM_Tree", name)
+            self.assertNotRegex(guide.example, r"_{2,}")
+
+    def test_name_that_looks_valid_gets_the_general_guide(self):
+        guide, = self.one("SM_Tree", "1", "INVALID_NAME")  # the engine said invalid: do not invent a reason
+        self.assertFalse(guide.specific)
+        self.assertEqual(guide.cause, validation_message("INVALID_NAME").cause)
+
+    def test_duplicate_names_the_other_lines(self):
+        duplicates = {"SM_Tree": (3, 7, 9)}
+        guide, = self.one("SM_Tree", "1", "DUPLICATE_NAME", line=3, duplicates=duplicates)
+        self.assertTrue(guide.specific)
+        self.assertIn("다른 줄 번호: 7, 9.", guide.cause)
+        self.assertNotIn("3, ", guide.cause)
+        self.assertNotIn("번째 줄.", guide.cause)
+        self.assertEqual(guide.example, "SM_Tree_01, SM_Tree_02 처럼 줄마다 서로 다른 이름")
+        self.assertIn("겹치지 않게", guide.fix)  # a numbered name may collide with another name
+        general, = self.one("SM_Tree", "1", "DUPLICATE_NAME", line=3)  # no partner info available
+        self.assertFalse(general.specific)
+        many, = self.one("SM_Tree", "1", "DUPLICATE_NAME", line=1,
+                         duplicates={"SM_Tree": tuple(range(1, 12))})
+        self.assertIn("외 5곳", many.cause)
+        self.assertNotIn("개번째", many.cause)
+
+    def test_duplicate_index_comes_only_from_engine_flags(self):
+        from gui.messages_ko import duplicate_line_index
+        from gui.models import ObjectResult as O
+        index = duplicate_line_index([O(2, "A", "1", ("DUPLICATE_NAME",)), O(3, "A", "1", ("DUPLICATE_NAME",)),
+                                      O(4, "A", "1", ()), O(5, "B", "1", ("INVALID_NAME",))])
+        self.assertEqual(index, {"A": (2, 3)})
+
+    def test_several_errors_give_one_guide_each_in_engine_order(self):
+        guides = self.one("bad name", "-2.0", "INVALID_NAME", "INVALID_SCALE")
+        self.assertEqual([g.code for g in guides], ["INVALID_NAME", "INVALID_SCALE"])
+
+    def test_unknown_code_is_safe(self):
+        guide, = self.one("SM_A", "1", "NEW_CODE")
+        self.assertFalse(guide.specific)
+        self.assertIn("NEW_CODE", guide.title)

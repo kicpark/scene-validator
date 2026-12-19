@@ -137,6 +137,16 @@ class ResultTableModel(QAbstractTableModel):
             return False
         return not search_key or search_key in item.name_key
 
+    def snapshot(self, status_filter: str = FILTER_ALL, search_key: str = "") -> tuple[ObjectResult, ...]:
+        """The objects the table would show for this filter, in the current display order.
+
+        Returns an immutable tuple of immutable objects (a snapshot): a background thread can use it
+        while the user keeps sorting or filtering. Uses the cached rows, so 50,000 rows take a few ms.
+        """
+        return tuple(row.obj for row in self._rows
+                     if (status_filter == FILTER_ALL or (status_filter == FILTER_OK) == row.valid)
+                     and (not search_key or search_key in row.name_key))
+
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self._rows)
 
@@ -209,6 +219,8 @@ class ResultFilterProxyModel(QSortFilterProxyModel):
         self._status_filter = FILTER_ALL
         self._search = ""
         self._search_key = ""
+        self.sort_locked = False  # True while a report is being saved: re-sorting 50,000 rows would
+        # compete with the saving thread for the interpreter lock and freeze the window
 
     def status_filter(self) -> str:
         return self._status_filter
@@ -231,9 +243,16 @@ class ResultFilterProxyModel(QSortFilterProxyModel):
             self._search_key = text.casefold()
             self.endFilterChange(QSortFilterProxyModel.Direction.Rows)
 
+    def visible_objects(self) -> tuple[ObjectResult, ...]:
+        """Snapshot of what the table shows now (current filter + search, current sort order)."""
+        source = self.sourceModel()
+        if not isinstance(source, ResultTableModel):
+            return ()
+        return source.snapshot(self._status_filter, self._search_key)
+
     def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
         source = self.sourceModel()
-        if isinstance(source, ResultTableModel):
+        if isinstance(source, ResultTableModel) and not self.sort_locked:
             source.sort(column, order)
 
     def filterAcceptsRow(self, source_row: int,

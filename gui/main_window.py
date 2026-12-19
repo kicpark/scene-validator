@@ -3,33 +3,36 @@ from __future__ import annotations
 
 import logging
 import sys
+from datetime import datetime
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import (
-    QCloseEvent, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QFontMetrics, QKeySequence,
-    QResizeEvent, QShortcut,
+    QAction, QCloseEvent, QDesktopServices, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont,
+    QFontMetrics, QKeySequence, QResizeEvent, QShortcut,
 )
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QMainWindow, QProgressBar, QPushButton, QSplitter, QStackedWidget,
-    QTableView, QVBoxLayout, QWidget,
+    QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QSplitter,
+    QStackedWidget, QTableView, QVBoxLayout, QWidget,
 )
 
-from . import __version__
+from . import __version__, exporter, timing
 from .engine_client import EngineClient
-from .messages_ko import RULES_SUMMARY, Message, engine_error_message, input_error_message
-from .models import EngineNotFoundError, ValidationResult
+from .messages_ko import (
+    RULES_SUMMARY, Message, duplicate_line_index, engine_error_message, input_error_message,
+)
+from .models import EngineNotFoundError, ObjectResult, ValidationResult
 from .table_model import (
     COLUMN_LINE, COLUMN_NAME, COLUMN_REASON, COLUMN_SCALE, COLUMN_STATUS, FILTER_ALL, FILTER_ERROR,
     FILTER_OK, ResultFilterProxyModel, ResultTableModel,
 )
 from .widgets import (
-    SPACING_L, SPACING_M, SPACING_S, SPACING_XL, DetailPanel, DropZone, ElidedLabel, NoticeBar,
-    RatioBar, StatCard, app_icon, app_pixmap, repolish, toolbar_icon,
+    SPACING_L, SPACING_M, SPACING_S, SPACING_XL, DetailPanel, DropZone, ElidedLabel, FeatureCard,
+    NoticeBar, RatioBar, StatCard, app_icon, app_pixmap, repolish, toolbar_icon,
 )
-from .worker import ValidationThread
+from .worker import ExportThread, ValidationThread
 
 log = logging.getLogger(__name__)
 
@@ -39,9 +42,12 @@ CLOSE_GRACE_SECONDS = 3.0  # extra time on top of the engine timeout before we g
 # the engine process and returns normally, so the thread ends by itself and nothing has to be
 # forcibly terminated (a forced stop would leave the engine process running as an orphan).
 CLOSE_WAIT_MS = int((ENGINE_TIMEOUT_SECONDS + CLOSE_GRACE_SECONDS) * 1000)
+DROP_ZONE_MAX_HEIGHT = 280  # px: the start screen's drop area stays compact in tall windows
 COMPACT_HEIGHT = 640  # windows lower than this (px) use the compact summary cards
 SEGMENT_EXTRA_WIDTH = 48  # px a filter button needs besides its text (QSS padding 2 x 18 + border)
 BUSY_TEXT = "검사 중입니다. 잠시만 기다려 주세요."
+SAVING_TEXT = "결과를 저장하는 중입니다. 저장이 끝난 뒤에 다시 시도해 주세요."
+EXPORT_CLOSE_WAIT_MS = 10000  # upper limit for waiting for a cancelled save when the window closes
 
 STATE_IDLE, STATE_VALIDATING, STATE_RESULT, STATE_ERROR = "idle", "validating", "result", "error"
 PAGE_HOME, PAGE_RESULT = 0, 1
@@ -49,7 +55,7 @@ BODY_RESULT, BODY_PROBLEM, BODY_BUSY = 0, 1, 2
 
 # Threads that did not stop in time must stay referenced: destroying a running QThread crashes.
 # (Only a safety net: with the wait above this should never be used.)
-_STUCK_THREADS: list[ValidationThread] = []
+_STUCK_THREADS: list[ValidationThread | ExportThread] = []
 
 
 def find_sample_path() -> Optional[Path]:
@@ -70,10 +76,14 @@ def find_sample_path() -> Optional[Path]:
 
 class MainWindow(QMainWindow):
     validation_finished = Signal()  # emitted after every check, success or failure
+    export_finished = Signal()  # emitted after every save, success or failure (not when closing)
 
     def __init__(self, engine_client: Optional[EngineClient] = None,
-                 sample_path: Optional[Path] = None) -> None:
+                 sample_path: Optional[Path] = None, clock: timing.Clock = timing.DEFAULT_CLOCK,
+                 now: Callable[[], datetime] = datetime.now) -> None:
         super().__init__()
+        self._clock = clock  # time.perf_counter in the app; a fake clock in tests
+        self._now = now  # wall clock, only used for the default report file name
         self._client = engine_client or EngineClient(timeout_seconds=ENGINE_TIMEOUT_SECONDS)
         self._sample_path = sample_path if sample_path is not None else find_sample_path()
         self._state = STATE_IDLE
@@ -84,6 +94,14 @@ class MainWindow(QMainWindow):
         self._result: Optional[ValidationResult] = None
         self._last_dir = Path.home()
         self._compact: Optional[bool] = None
+        self._duplicates: dict[str, tuple[int, ...]] = {}
+        self._request_started = 0.0  # TOTAL interval start (see gui/timing.py)
+        self._total_seconds: Optional[float] = None
+        self._engine_seconds: Optional[float] = None
+        self._saving = False
+        self._save_thread: Optional[ExportThread] = None
+        self._save_generation = 0
+        self._save_dir = exporter.default_save_folder()
 
         self.setWindowTitle("Scene Validator")
         self.setWindowIcon(app_icon())
@@ -132,6 +150,7 @@ class MainWindow(QMainWindow):
             self._make_shortcut("Ctrl+F", self._focus_search),
         ]
         self._apply_compact(False)
+        self.setTabOrder(self.save_button, self.choose_button)
         self.setTabOrder(self.choose_button, self.rescan_button)
         self.setTabOrder(self.rescan_button, self.filter_buttons[FILTER_ALL])
         self.setTabOrder(self.filter_buttons[FILTER_ALL], self.filter_buttons[FILTER_OK])
@@ -182,10 +201,33 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACING_M)
+        layout.addStretch(1)
+        self.hero_title = QLabel("3D 오브젝트 검사")
+        self.hero_title.setObjectName("heroTitle")
+        self.hero_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.hero_text = QLabel("제작 과정에서 발생하는 오브젝트 설정 오류를 자동으로 찾아보세요.")
+        self.hero_text.setObjectName("heroText")
+        self.hero_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.hero_text.setWordWrap(True)
+        layout.addWidget(self.hero_title)
+        layout.addWidget(self.hero_text)
         self.drop_zone = DropZone()
         self.drop_zone.choose_button.clicked.connect(self.choose_file)
         self.drop_zone.sample_button.clicked.connect(self.open_sample)
+        self.drop_zone.setMaximumHeight(DROP_ZONE_MAX_HEIGHT)
         layout.addWidget(self.drop_zone, 1)
+
+        feature_row = QHBoxLayout()
+        feature_row.setSpacing(SPACING_M)
+        self.feature_cards = [
+            FeatureCard("name", "이름 규칙", "오브젝트 명명 규칙 검사"),
+            FeatureCard("duplicate", "중복 검사", "동일한 이름의 오브젝트 탐지"),
+            FeatureCard("scale", "크기 검사", "Scale 유효성 검사"),
+        ]
+        for card in self.feature_cards:
+            feature_row.addWidget(card, 1)
+        layout.addLayout(feature_row)
+        layout.addStretch(1)
 
         footer = QFrame()
         footer.setObjectName("footer")
@@ -210,9 +252,25 @@ class MainWindow(QMainWindow):
 
         top = QHBoxLayout()
         top.setSpacing(SPACING_M)
+        name_box = QVBoxLayout()
+        name_box.setSpacing(0)
         self.file_label = ElidedLabel()
         self.file_label.setObjectName("fileName")
-        top.addWidget(self.file_label, 1)
+        name_box.addWidget(self.file_label)
+        status_row = QHBoxLayout()
+        status_row.setSpacing(SPACING_M)
+        self.status_label = QLabel()  # "검사 완료 · 1.02초": the TOTAL interval, see gui/timing.py
+        self.status_label.setObjectName("doneStatus")
+        self.engine_label = QLabel()  # "엔진 0.95초": the ENGINE interval only
+        self.engine_label.setObjectName("secondary")
+        status_row.addWidget(self.status_label)
+        status_row.addWidget(self.engine_label)
+        status_row.addStretch(1)
+        self.status_widget = QWidget()
+        self.status_widget.setLayout(status_row)
+        status_row.setContentsMargins(0, 0, 0, 0)
+        name_box.addWidget(self.status_widget)
+        top.addLayout(name_box, 1)
         self.busy_label = QLabel("검사 중...")
         self.busy_label.setObjectName("secondary")
         self.progress = QProgressBar()
@@ -221,6 +279,17 @@ class MainWindow(QMainWindow):
         self.progress.setMaximumWidth(self.fontMetrics().horizontalAdvance("0") * 16)
         top.addWidget(self.busy_label)
         top.addWidget(self.progress)
+        self.save_button = QPushButton(toolbar_icon("save"), "결과 저장")
+        self.save_button.setToolTip("검사 결과를 CSV 파일로 저장합니다. 저장할 범위를 고를 수 있습니다.")
+        self.save_menu = QMenu(self.save_button)
+        self.save_actions: dict[str, QAction] = {}
+        for scope in (exporter.SCOPE_ALL, exporter.SCOPE_ERRORS, exporter.SCOPE_FILTERED):
+            action = self.save_menu.addAction(exporter.SCOPE_LABELS[scope])
+            action.triggered.connect(lambda _checked=False, scope=scope: self.export_report(scope))
+            self.save_actions[scope] = action
+        self.save_menu.aboutToShow.connect(self._update_save_menu)
+        self.save_button.setMenu(self.save_menu)
+        top.addWidget(self.save_button)
         self.choose_button = QPushButton(toolbar_icon("folder"), "다른 파일 선택")
         self.choose_button.setToolTip("다른 CSV 파일을 선택합니다 (Ctrl+O)")
         self.rescan_button = QPushButton(toolbar_icon("reload"), "다시 검사")
@@ -403,8 +472,7 @@ class MainWindow(QMainWindow):
 
     def choose_file(self) -> None:
         """Ask the user for a CSV file (button handler)."""
-        if self._state == STATE_VALIDATING:
-            self.notice.show_message("info", BUSY_TEXT)
+        if self._notify_if_busy():
             return
         name, _ = QFileDialog.getOpenFileName(self, "CSV 파일 선택", str(self._last_dir),
                                               "CSV 파일 (*.csv)")
@@ -420,8 +488,7 @@ class MainWindow(QMainWindow):
 
     def open_file(self, path: Path | str, is_sample: bool = False) -> bool:
         """Single entry point for dialog / drop / sample / command line. True if a check started."""
-        if self._state == STATE_VALIDATING:
-            self.notice.show_message("info", BUSY_TEXT)
+        if self._notify_if_busy():
             return False
         if isinstance(path, str) and not path.strip():  # Path("") would silently mean "this folder"
             self.notice.show_message("error", "파일을 찾을 수 없습니다. 파일 경로가 비어 있습니다.")
@@ -439,8 +506,7 @@ class MainWindow(QMainWindow):
 
     def rescan(self) -> None:
         """Read the same file from disk again (the user may have edited it meanwhile)."""
-        if self._state == STATE_VALIDATING:
-            self.notice.show_message("info", BUSY_TEXT)
+        if self._notify_if_busy():
             return
         if self._current_path is not None:
             self._start_validation(keep_filters=True)
@@ -448,8 +514,7 @@ class MainWindow(QMainWindow):
     def handle_dropped_paths(self, paths: Sequence[Path]) -> None:
         if not paths:
             return
-        if self._state == STATE_VALIDATING:
-            self.notice.show_message("info", BUSY_TEXT)
+        if self._notify_if_busy():
             return
         csv_files = [p for p in paths if p.suffix.lower() == ".csv" and p.is_file()]
         if not csv_files:
@@ -460,6 +525,21 @@ class MainWindow(QMainWindow):
         if started and len(paths) > 1:  # shown after the start, because a new check clears notices
             self.notice.show_message("info", "여러 파일이 놓였습니다. 첫 번째 CSV 파일만 검사합니다: "
                                              + csv_files[0].name)
+
+    def _notify_if_busy(self) -> bool:
+        """True (with a notice) while a check or a save runs: new files / rescans wait until it ends.
+
+        Policy for "open a new file or rescan while saving": blocked, not queued. The save reads a
+        snapshot, so it would be safe to continue, but replacing the result under a running save would
+        make the file name, row count and "saved" message refer to data the user no longer sees.
+        """
+        if self._state == STATE_VALIDATING:
+            self.notice.show_message("info", BUSY_TEXT)
+            return True
+        if self._saving:
+            self.notice.show_message("info", SAVING_TEXT)
+            return True
+        return False
 
     @staticmethod
     def _selection_problem(path: Path) -> Optional[str]:
@@ -497,8 +577,12 @@ class MainWindow(QMainWindow):
     def _start_validation(self, keep_filters: bool) -> None:
         if self._current_path is None:
             return
+        # TOTAL interval starts here: the request passed the file checks (see gui/timing.py).
+        self._request_started = self._clock()
         self._generation += 1
         self._result = None
+        self._duplicates = {}
+        self._clear_timing()
         self.notice.hide()
         # wipe everything from the previous check
         self.model.set_objects(())
@@ -516,7 +600,7 @@ class MainWindow(QMainWindow):
         self.file_label.set_full_text(self._display_name(), str(self._current_path))
         self._set_state(STATE_VALIDATING)
 
-        thread = ValidationThread(self._client, self._current_path, self._generation)
+        thread = ValidationThread(self._client, self._current_path, self._generation, self._clock)
         thread.succeeded.connect(self._on_succeeded)
         thread.failed.connect(self._on_failed)
         self._thread = thread
@@ -540,21 +624,33 @@ class MainWindow(QMainWindow):
             thread.deleteLater()
         return True
 
+    def _take_engine_seconds(self, generation: int) -> Optional[float]:
+        """ENGINE interval of the running check (None if unknown). Call before _accept_signal."""
+        thread = self._thread
+        if thread is None or generation != self._generation:
+            return None
+        seconds = getattr(thread, "engine_seconds", None)
+        return seconds if isinstance(seconds, float) else None
+
     def _on_succeeded(self, generation: int, result: ValidationResult) -> None:
+        engine_seconds = self._take_engine_seconds(generation)
         if not self._accept_signal(generation):
             return
         try:
             if result.status == "input_error" and result.input_error is not None:
                 message = input_error_message(result.input_error.code, result.input_error.line)
                 self._show_problem("파일 형식을 확인해 주세요", message.title, message)
+                self._show_timing(False, engine_seconds)
             else:
                 self._show_result(result)
+                self._show_timing(True, engine_seconds)
         except Exception:  # a bug in our own display code must not leave the window "checking" forever
             log.exception("failed to show the validation result")
             self._recover_from_slot_error()
         self.validation_finished.emit()
 
     def _on_failed(self, generation: int, exc: object) -> None:
+        engine_seconds = self._take_engine_seconds(generation)
         if not self._accept_signal(generation):
             return
         try:
@@ -563,6 +659,7 @@ class MainWindow(QMainWindow):
                           "or set SCENE_VALIDATOR_ENGINE")
             message = engine_error_message(exc)  # type: ignore[arg-type]
             self._show_problem(message.title, "", message)
+            self._show_timing(False, engine_seconds)
         except Exception:
             log.exception("failed to show the validation failure")
             self._recover_from_slot_error()
@@ -571,6 +668,7 @@ class MainWindow(QMainWindow):
     def _recover_from_slot_error(self) -> None:
         """Leave the 'checking' state with a plain Korean message, whatever went wrong before."""
         self._result = None
+        self._clear_timing()
         try:
             self.model.set_objects(())
             self._sync_sort_indicator()
@@ -597,6 +695,7 @@ class MainWindow(QMainWindow):
         if summary is None:
             raise ValueError("the engine result has no summary")
         self._result = result
+        self._duplicates = duplicate_line_index(result.objects)
         self.model.set_objects(result.objects)
         self._sync_sort_indicator()
         self.card_total.set_value(summary.total)
@@ -622,6 +721,170 @@ class MainWindow(QMainWindow):
         self._select_first_row(result)
         self._update_empty_hint()
         self._set_state(STATE_RESULT)
+
+    # ------------------------------------------------------------------ check duration
+    def _clear_timing(self) -> None:
+        self._total_seconds = None
+        self._engine_seconds = None
+        self.status_label.setText("")
+        self.engine_label.setText("")
+        self.status_widget.setToolTip("")
+
+    def _show_timing(self, finished: bool, engine_seconds: Optional[float]) -> None:
+        """Headline = TOTAL interval (request -> result screen filled in); secondary = ENGINE interval."""
+        total = timing.elapsed_seconds(self._request_started, self._clock())
+        self._total_seconds = total
+        self._engine_seconds = engine_seconds
+        self.status_label.setProperty("kind", "done" if finished else "stopped")
+        repolish(self.status_label)
+        self.status_label.setText(timing.status_text(finished, total))
+        self.engine_label.setText(timing.engine_text(engine_seconds))
+        self.status_widget.setToolTip(timing.tooltip_text(total, engine_seconds))
+        self._refresh_controls()
+
+    # ------------------------------------------------------------------ saving the report
+    def _objects_for_scope(self, scope: str) -> tuple[ObjectResult, ...]:
+        """Snapshot (immutable tuple) of the objects to save, made in the GUI thread."""
+        result = self._result
+        if result is None:
+            return ()
+        filtered = self.proxy.visible_objects() if scope == exporter.SCOPE_FILTERED else ()
+        return exporter.select_objects(scope, result.objects, filtered)
+
+    def _update_save_menu(self) -> None:
+        result = self._result
+        counts = {
+            exporter.SCOPE_ALL: len(result.objects) if result else 0,
+            exporter.SCOPE_ERRORS: result.summary.error if result and result.summary else 0,
+            exporter.SCOPE_FILTERED: self.proxy.rowCount(),
+        }
+        for scope, action in self.save_actions.items():
+            action.setText("%s (%s행)" % (exporter.SCOPE_LABELS[scope], format(counts[scope], ",")))
+
+    def export_report(self, scope: str, dest: Optional[Path | str] = None) -> bool:
+        """Save the results of `scope` as CSV. True if a background save was started.
+
+        `dest` None: ask the user (cancelling is silent). Everything that can be decided before
+        writing is decided here, in the GUI thread: empty selection, protected source file,
+        overwrite confirmation. The writing itself runs in an ExportThread.
+        """
+        if self._saving:
+            self.notice.show_message("info", SAVING_TEXT)
+            return False
+        result = self._result
+        if (self._state != STATE_RESULT or result is None or result.summary is None
+                or result.summary.total == 0 or self._current_path is None):
+            return False
+        objects = self._objects_for_scope(scope)
+        if not objects:
+            self.notice.show_message("info", {
+                exporter.SCOPE_FILTERED: "현재 필터링된 결과가 0건이라 저장할 내용이 없습니다. "
+                                         "필터나 검색어를 바꾼 뒤 다시 시도해 주세요.",
+                exporter.SCOPE_ERRORS: "오류 항목이 없어 저장할 내용이 없습니다.",
+            }.get(scope, "저장할 내용이 없습니다."))
+            return False
+        if dest is None:
+            dest = self._ask_save_path()
+            if dest is None:  # the user cancelled the dialog: not an error, nothing to say
+                return False
+        dest = Path(dest)
+        protected = [self._current_path]
+        try:
+            exporter.check_destination(dest, protected)  # first of two checks (the 2nd is before the write)
+        except exporter.ExportError as exc:
+            self.notice.show_message("error", exc.user_message)
+            return False
+        if dest.exists() and not self._confirm_overwrite(dest):
+            return False
+        self._start_export(objects, dest, protected, result)
+        return True
+
+    def _start_export(self, objects: tuple[ObjectResult, ...], dest: Path, protected: list[Path],
+                      result: ValidationResult) -> None:
+        self._save_generation += 1
+        self._saving = True
+        self.notice.hide()
+        thread = ExportThread(objects, result.objects, dest, protected, self._save_generation)
+        thread.succeeded.connect(self._on_export_succeeded)
+        thread.failed.connect(self._on_export_failed)
+        self._save_thread = thread
+        self._refresh_controls()
+        thread.start()
+
+    def _ask_save_path(self) -> Optional[Path]:
+        """Save dialog. Overwrite confirmation is ours (Korean, testable), so the dialog's is off."""
+        default = self._save_dir / exporter.default_report_filename(self._now())
+        name, _ = QFileDialog.getSaveFileName(
+            self, "검사 결과 저장", str(default), "CSV 파일 (*.csv)",
+            options=QFileDialog.Option.DontConfirmOverwrite)
+        if not name:
+            return None
+        path = Path(name)
+        return path if path.suffix else path.with_name(path.name + ".csv")
+
+    def _confirm_overwrite(self, path: Path) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Question, "덮어쓰기 확인",
+                          "같은 이름의 파일이 이미 있습니다. 덮어쓸까요?\n\n" + path.name, parent=self)
+        yes = box.addButton("덮어쓰기", QMessageBox.ButtonRole.AcceptRole)
+        no = box.addButton("취소", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(no)
+        box.exec()
+        return box.clickedButton() is yes
+
+    def _accept_export_signal(self, generation: int) -> bool:
+        if generation != self._save_generation:
+            return False
+        thread, self._save_thread = self._save_thread, None
+        self._saving = False
+        if thread is not None:
+            thread.wait()  # run() already emitted its last signal, so this returns at once
+            thread.deleteLater()
+        return True
+
+    def _on_export_succeeded(self, generation: int, saved: exporter.SaveResult) -> None:
+        if not self._accept_export_signal(generation):
+            return
+        try:
+            self._save_dir = saved.path.parent
+            folder = saved.path.parent
+            self.notice.show_message(
+                "success", "저장했습니다: %s (%s행)" % (saved.path.name, format(saved.rows, ",")),
+                "저장 폴더 열기", lambda: self.open_folder(folder))
+            self._refresh_controls()
+        except Exception:
+            log.exception("failed to show the save result")
+            self._recover_from_save_error()
+        self.export_finished.emit()
+
+    def _on_export_failed(self, generation: int, exc: object) -> None:
+        if not self._accept_export_signal(generation):
+            return
+        try:
+            if isinstance(exc, exporter.ExportError):
+                text = exc.user_message
+            elif isinstance(exc, exporter.ExportCancelled):
+                text = ""
+            else:
+                text = "저장하는 중 예상하지 못한 문제가 발생했습니다. 다시 시도해 주세요."
+            if text:
+                self.notice.show_message("error", text)
+            self._refresh_controls()
+        except Exception:
+            log.exception("failed to show the save failure")
+            self._recover_from_save_error()
+        self.export_finished.emit()
+
+    def _recover_from_save_error(self) -> None:
+        self._saving = False
+        self._refresh_controls()
+        self.notice.show_message("error", "저장 결과를 표시하지 못했습니다. 저장된 파일은 폴더에서 확인해 주세요.")
+
+    def open_folder(self, folder: Path) -> bool:
+        """Open a folder in the file explorer (a file URL, no shell command involved)."""
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        if not opened:
+            self.notice.show_message("error", "저장 폴더를 열지 못했습니다. 탐색기에서 직접 열어 주세요: " + str(folder))
+        return opened
 
     def _sync_sort_indicator(self) -> None:
         """Show the model's current sort (line number, ascending after a new result) in the header."""
@@ -652,19 +915,40 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ state / view helpers
     def _set_state(self, state: str) -> None:
         self._state = state
-        busy = state == STATE_VALIDATING
         if state == STATE_IDLE:
             self.stack.setCurrentIndex(PAGE_HOME)
         else:
             self.stack.setCurrentIndex(PAGE_RESULT)
             self.body.setCurrentIndex({STATE_VALIDATING: BODY_BUSY, STATE_RESULT: BODY_RESULT,
                                        STATE_ERROR: BODY_PROBLEM}[state])
+        self._refresh_controls()
+
+    def _refresh_controls(self) -> None:
+        """Enable / show every control that depends on "a check runs", "a save runs" or "a result exists"."""
+        validating = self._state == STATE_VALIDATING
+        busy = validating or self._saving
+        self.busy_label.setText("검사 중..." if validating else "저장 중...")
         self.busy_label.setVisible(busy)
         self.progress.setVisible(busy)
         self.choose_button.setEnabled(not busy)
         self.rescan_button.setEnabled(not busy)
         self.drop_zone.choose_button.setEnabled(not busy)
         self.drop_zone.sample_button.setEnabled(not busy)
+        result = self._result
+        can_save = (self._state == STATE_RESULT and not self._saving and result is not None
+                    and result.summary is not None and result.summary.total > 0)
+        self.save_button.setEnabled(can_save)
+        self.save_button.setToolTip(
+            "검사 결과를 CSV 파일로 저장합니다. 저장할 범위를 고를 수 있습니다." if can_save
+            else "저장할 검사 결과가 없습니다." if not self._saving else "저장 중입니다.")
+        # While saving, the table's sort / filter / search are switched off (see ResultFilterProxyModel):
+        # they re-process all rows in the GUI thread and slow the save down. Every end of a save
+        # (success, failure, cancel, slot error) ends in _refresh_controls, which switches them on again.
+        for widget in (*self.filter_buttons.values(), self.search_edit):
+            widget.setEnabled(not self._saving)
+        self.table.horizontalHeader().setSectionsClickable(not self._saving)
+        self.proxy.sort_locked = self._saving
+        self.status_widget.setVisible(self._state in (STATE_RESULT, STATE_ERROR) and bool(self.status_label.text()))
 
     def _set_filter_counts(self, counts: Optional[tuple[int, int, int]]) -> None:
         total, valid, error = counts if counts is not None else (None, None, None)
@@ -709,7 +993,7 @@ class MainWindow(QMainWindow):
             self.detail.show_object(None)
             return
         source_row = self.proxy.mapToSource(rows[0]).row()
-        self.detail.show_object(self.model.object_at(source_row))
+        self.detail.show_object(self.model.object_at(source_row), self._duplicates)
 
     # ------------------------------------------------------------------ closing
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
@@ -729,6 +1013,7 @@ class MainWindow(QMainWindow):
         Safe to call repeatedly: the first call takes the thread out of self._thread, so later
         calls (e.g. closeEvent first, aboutToQuit afterwards) find nothing to do.
         """
+        self._shutdown_export()
         thread = self._thread
         if thread is None:
             return
@@ -746,5 +1031,34 @@ class MainWindow(QMainWindow):
             if not thread.wait(self._close_wait_ms()):
                 log.error("validation thread did not stop within %d ms", self._close_wait_ms())
                 _STUCK_THREADS.append(thread)  # keep it alive: destroying a running QThread aborts
+                return
+        thread.deleteLater()
+
+    def _shutdown_export(self) -> None:
+        """Stop a running save safely: ask it to cancel (it deletes its temporary file), then wait.
+
+        Never terminate(): that would skip the cleanup and could leave a half-written temporary file.
+        The wait has an upper limit; a thread that does not stop in time is kept referenced, because
+        destroying a running QThread aborts the process.
+        """
+        thread = self._save_thread
+        if thread is None:
+            return
+        self._save_thread = None
+        self._saving = False
+        self._save_generation += 1  # a late signal is now "outdated"
+        self.proxy.sort_locked = False
+        for signal, slot in ((thread.succeeded, self._on_export_succeeded),
+                             (thread.failed, self._on_export_failed)):
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        thread.request_cancel()
+        if thread.isRunning():
+            self.hide()
+            if not thread.wait(EXPORT_CLOSE_WAIT_MS):
+                log.error("save thread did not stop within %d ms", EXPORT_CLOSE_WAIT_MS)
+                _STUCK_THREADS.append(thread)
                 return
         thread.deleteLater()

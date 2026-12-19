@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from functools import lru_cache
-from typing import Callable, Optional
+from typing import Callable, Mapping, Optional, Sequence
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from .messages_ko import validation_message
+from .messages_ko import ErrorGuide, describe_errors
 from .models import ObjectResult
 
 # Colors used for painting (keep in sync with the palette comment in style.qss).
@@ -173,10 +173,21 @@ def _draw_reload(painter: QPainter, s: float, color: QColor) -> None:
                                    QPointF(end.x() - normal.x() * wing, end.y() - normal.y() * wing)]))
 
 
+def _draw_save(painter: QPainter, s: float, color: QColor) -> None:
+    """Arrow pointing down into a tray ("save the result")."""
+    painter.setPen(_pen(color, s * 0.09))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawLine(QPointF(s * 0.5, s * 0.12), QPointF(s * 0.5, s * 0.62))
+    painter.drawPolyline(QPolygonF([QPointF(s * 0.3, s * 0.44), QPointF(s * 0.5, s * 0.64),
+                                    QPointF(s * 0.7, s * 0.44)]))
+    painter.drawPolyline(QPolygonF([QPointF(s * 0.14, s * 0.66), QPointF(s * 0.14, s * 0.86),
+                                    QPointF(s * 0.86, s * 0.86), QPointF(s * 0.86, s * 0.66)]))
+
+
 @lru_cache(maxsize=None)
 def toolbar_icon(kind: str) -> QIcon:
-    """16px single-color icon ("folder" or "reload"), light when enabled and gray when disabled."""
-    draw = {"folder": _draw_folder, "reload": _draw_reload}[kind]
+    """16px single-color icon ("folder", "reload" or "save"), light when enabled, gray when disabled."""
+    draw = {"folder": _draw_folder, "reload": _draw_reload, "save": _draw_save}[kind]
     icon = QIcon()
     for ratio in (1.0, 2.0, 3.0):
         icon.addPixmap(_draw_pixmap(lambda p, s: draw(p, s, TEXT_COLOR), 16, ratio), QIcon.Mode.Normal)
@@ -195,6 +206,36 @@ def drop_pixmap(logical: int) -> QPixmap:
         painter.drawPolyline(QPolygonF([QPointF(s * 0.14, s * 0.62), QPointF(s * 0.14, s * 0.86),
                                         QPointF(s * 0.86, s * 0.86), QPointF(s * 0.86, s * 0.62)]))
     return _draw_pixmap(draw, logical, _screen_ratio())
+
+
+def _draw_feature(painter: QPainter, s: float, kind: str) -> None:
+    painter.setPen(_pen(ACCENT, s * 0.075))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    if kind == "name":  # a tag: the naming rule
+        tag = QPainterPath()
+        tag.moveTo(s * 0.12, s * 0.22)
+        tag.lineTo(s * 0.52, s * 0.22)
+        tag.lineTo(s * 0.88, s * 0.58)
+        tag.lineTo(s * 0.58, s * 0.88)
+        tag.lineTo(s * 0.12, s * 0.42)
+        tag.closeSubpath()
+        painter.drawPath(tag)
+        painter.drawPoint(QPointF(s * 0.3, s * 0.4))
+    elif kind == "duplicate":  # two overlapping sheets: the same object twice
+        painter.drawRoundedRect(QRectF(s * 0.14, s * 0.14, s * 0.5, s * 0.5), s * 0.08, s * 0.08)
+        painter.drawRoundedRect(QRectF(s * 0.36, s * 0.36, s * 0.5, s * 0.5), s * 0.08, s * 0.08)
+    else:  # "scale": a box with a diagonal two-headed arrow
+        painter.drawRoundedRect(QRectF(s * 0.12, s * 0.12, s * 0.76, s * 0.76), s * 0.08, s * 0.08)
+        painter.drawLine(QPointF(s * 0.34, s * 0.66), QPointF(s * 0.66, s * 0.34))
+        painter.drawPolyline(QPolygonF([QPointF(s * 0.34, s * 0.5), QPointF(s * 0.34, s * 0.66),
+                                        QPointF(s * 0.5, s * 0.66)]))
+        painter.drawPolyline(QPolygonF([QPointF(s * 0.5, s * 0.34), QPointF(s * 0.66, s * 0.34),
+                                        QPointF(s * 0.66, s * 0.5)]))
+
+
+def feature_pixmap(kind: str, logical: int = 28) -> QPixmap:
+    """Icon of a check item on the start screen: "name", "duplicate" or "scale" (accent-colored line art)."""
+    return _draw_pixmap(lambda p, s: _draw_feature(p, s, kind), logical, _screen_ratio())
 
 
 # --------------------------------------------------------------------------- small widgets
@@ -297,6 +338,12 @@ class NoticeBar(QFrame):
         self.label = QLabel()
         self.label.setWordWrap(True)
         layout.addWidget(self.label, 1)
+        self.action_button = QPushButton()  # optional, e.g. "저장 폴더 열기"
+        self.action_button.setObjectName("noticeAction")
+        self.action_button.hide()
+        self._action: Optional[Callable[[], None]] = None
+        self.action_button.clicked.connect(self._run_action)
+        layout.addWidget(self.action_button)
         self.close_button = QToolButton()
         self.close_button.setText("닫기")
         self.close_button.setObjectName("noticeClose")
@@ -304,9 +351,17 @@ class NoticeBar(QFrame):
         layout.addWidget(self.close_button)
         self.hide()
 
-    def show_message(self, level: str, text: str) -> None:
+    def _run_action(self) -> None:
+        if self._action is not None:
+            self._action()
+
+    def show_message(self, level: str, text: str, action_text: str = "",
+                     action: Optional[Callable[[], None]] = None) -> None:
         self.setProperty("level", level)
         self.label.setText(text)
+        self._action = action if action_text else None
+        self.action_button.setText(action_text)
+        self.action_button.setVisible(bool(action_text))
         repolish(self)
         self.show()
 
@@ -319,12 +374,12 @@ class DropZone(QFrame):
         self.setObjectName("dropZone")
         self.setProperty("dragActive", False)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACING_XL, SPACING_XL, SPACING_XL, SPACING_XL)
-        layout.setSpacing(SPACING_M)
+        layout.setContentsMargins(SPACING_XL, SPACING_L, SPACING_XL, SPACING_L)
+        layout.setSpacing(SPACING_S)
         layout.addStretch(1)
 
         picture = QLabel()
-        picture.setPixmap(drop_pixmap(64))
+        picture.setPixmap(drop_pixmap(48))
         picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(picture)
 
@@ -359,6 +414,32 @@ class DropZone(QFrame):
         if bool(self.property("dragActive")) != active:
             self.setProperty("dragActive", active)
             repolish(self)
+
+
+class FeatureCard(QFrame):
+    """Start screen: one kind of check (icon + name + one-line description). Purely informative."""
+
+    def __init__(self, icon_kind: str, title: str, text: str, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("featureCard")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(SPACING_L, SPACING_M, SPACING_L, SPACING_M)
+        layout.setSpacing(SPACING_M)
+        icon = QLabel()
+        icon.setPixmap(feature_pixmap(icon_kind, 28))
+        icon.setAlignment(Qt.AlignmentFlag.AlignTop)
+        layout.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
+        texts = QVBoxLayout()
+        texts.setSpacing(SPACING_S // 2)
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName("featureTitle")
+        self.text_label = QLabel(text)
+        self.text_label.setObjectName("secondary")
+        self.text_label.setWordWrap(True)
+        texts.addWidget(self.title_label)
+        texts.addWidget(self.text_label)
+        texts.addStretch(1)
+        layout.addLayout(texts, 1)
 
 
 class DetailPanel(QFrame):
@@ -448,7 +529,9 @@ class DetailPanel(QFrame):
     def error_card_count(self) -> int:
         return self.error_box.count()
 
-    def show_object(self, obj: Optional[ObjectResult]) -> None:
+    def show_object(self, obj: Optional[ObjectResult],
+                    duplicates: Optional[Mapping[str, Sequence[int]]] = None) -> None:
+        """`duplicates` (name -> lines, from messages_ko.duplicate_line_index) names the other lines."""
         self._clear_error_cards()
         self.placeholder.setVisible(obj is None)
         self.scroll.setVisible(obj is not None)
@@ -460,32 +543,51 @@ class DetailPanel(QFrame):
         self.status_icon.setPixmap(status_pixmap(obj.is_valid, 16))
         self.status_text.setText("정상" if obj.is_valid else "오류 %d건" % len(obj.errors))
         self.ok_label.setVisible(obj.is_valid)
-        for code in obj.errors:
-            self.error_box.addWidget(self._make_error_card(code))
+        for guide in describe_errors(obj, duplicates):
+            self.error_box.addWidget(self._make_error_card(guide))
 
     @staticmethod
-    def _make_error_card(code: str) -> QFrame:
-        message = validation_message(code)
+    def _make_error_card(guide: ErrorGuide) -> QFrame:
         card = QFrame()
         card.setObjectName("errorCard")
         layout = QVBoxLayout(card)
         layout.setContentsMargins(SPACING_M, SPACING_M, SPACING_M, SPACING_M)
         layout.setSpacing(SPACING_S)
-        title = QLabel(message.title)
+        title = QLabel(guide.title)
         title.setObjectName("errorCardTitle")
         layout.addWidget(title)
-        for caption, text in (("무엇이 문제인가요?", message.cause), ("이렇게 고치세요", message.fix)):
+        facts = QGridLayout()
+        facts.setHorizontalSpacing(SPACING_M)
+        facts.setVerticalSpacing(SPACING_S // 2)
+        facts.setColumnStretch(1, 1)
+        for row, (caption, value) in enumerate((("현재 값", guide.current_value), ("수정 예시", guide.example))):
+            if value is None:
+                continue
+            head = QLabel(caption)
+            head.setObjectName("secondary")
+            body = QLabel(value)
+            body.setWordWrap(True)
+            body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            facts.addWidget(head, row, 0, Qt.AlignmentFlag.AlignTop)
+            facts.addWidget(body, row, 1)
+        layout.addLayout(facts)
+        sections = [("오류 원인", guide.cause), ("해결 방법", guide.fix)]
+        if guide.specific:  # the general rule of this check, small and muted, below the concrete advice
+            sections.append(("검사 규칙", guide.rule + "\n" + guide.rule_fix))
+        for caption, text in sections:
             head = QLabel(caption)
             head.setObjectName("secondary")
             body = QLabel(text)
             body.setWordWrap(True)
             body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            if caption == "검사 규칙":
+                body.setObjectName("secondary")
             layout.addWidget(head)
             layout.addWidget(body)
         return card
 
 
 __all__ = [
-    "DetailPanel", "DropZone", "ElidedLabel", "NoticeBar", "RatioBar", "StatCard", "app_icon",
-    "app_pixmap", "repolish", "status_icon", "status_pixmap", "toolbar_icon",
+    "DetailPanel", "DropZone", "ElidedLabel", "FeatureCard", "NoticeBar", "RatioBar", "StatCard",
+    "app_icon", "app_pixmap", "feature_pixmap", "repolish", "status_icon", "status_pixmap", "toolbar_icon",
 ]
