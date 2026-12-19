@@ -48,3 +48,12 @@ __pycache__/
 *.exe
 *.out
 *.app
+
+# Release archives, checksums and logs (never commit)
+*.zip
+*.sha256
+*.log
+
+# Claude Code local files
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
