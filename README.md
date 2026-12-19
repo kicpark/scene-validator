@@ -1,393 +1,239 @@
 # Scene Validator
 
-3D 오브젝트의 설정 오류(이름, 중복, scale)를 검사하는 C++17 콘솔 프로그램입니다. 현재 버전은 **v0.5**입니다. v0.5는 `main.cpp` 하나에 있던 코드를 역할별 파일로 나눈 리팩터링이며, 검증 정책과 종료 코드는 v0.4와 같습니다.
+**v0.6.0** · C++17 engine + PySide6 desktop app · Windows 10 64-bit (tested on 22H2 only)
 
-## 1. 프로젝트 소개 및 개발 목적
+![Scene Validator main window](docs/images/main-window.png)
 
-- 3D 오브젝트의 설정 오류를 자동으로 검사합니다.
-- AI 코딩 에이전트를 활용한 소프트웨어 개발 방식을 학습합니다.
+## English summary
 
-## 2. 주요 기능
+Scene Validator checks the settings of 3D objects listed in a CSV file (`name,scale`) and shows the problems to non-programmer 3D artists in a desktop app.
 
-- **이름 검사**: `SM_`으로 시작하고, 뒤에 ASCII 영문자, 숫자, 밑줄(`_`)이 1개 이상 있어야 합니다. 대소문자를 구분합니다.
-- **중복 검사**: 같은 이름을 가진 **모든** 오브젝트를 오류로 판정합니다.
-- **scale 검사**: 유한한 숫자이면서 0보다 커야 합니다. `NaN`과 무한대는 오류입니다.
-- **오류 보고**: 오류 이유를 각각 출력하고, `Error` 개수는 오브젝트 기준으로 셉니다.
-- **CSV 입력**: 파일을 읽어 검사합니다. 인자가 없으면 내장 데이터를 검사합니다.
-- **Self-test**: `--self-test`로 내장 테스트를 실행합니다.
+- **Rules**: names must match `SM_` + ASCII letters/digits/underscore; every object sharing a duplicate name is an error; scale must be a finite number greater than 0.
+- **Architecture**: a C++17 command-line engine does all validation and prints JSON (`--json -`). A PySide6 GUI runs the engine as a subprocess, never re-implements the rules, and only displays the result (see [JSON contract](docs/json-contract.md), in Korean).
+- **Packaging**: a PyInstaller one-folder build, shipped as `SceneValidator-v0.6.0-Windows-x64.zip` (about 23 MB). No Python or Visual Studio is needed to run it (verified by static dependency analysis and by running it from a clean folder; **not** yet verified on a clean Windows PC).
+- **AI-assisted development**: built with Claude Code using role-specific subagents (developer, gui-developer, reviewer, tester), a project rules file, review skills and a file-type-aware verification hook. See [AI orchestration](docs/ai-orchestration.md).
+- **Measured** (packaged app, Ryzen 7 3700X, 5 runs, noisy PC): 50,000 rows ≈ 0.91 s, 100,000 rows ≈ 1.74 s (median, total time). Details and conditions in [performance](docs/performance.md).
+- **Status**: internal demo. No project license has been chosen yet. The executable is unsigned. Items that were not verified are listed in section 10 of the Korean body. The README body below is in Korean.
 
-## 3. 기술 스택 및 프로젝트 구조
+---
 
-| 구분 | 내용 |
-|---|---|
-| 언어 | C++17 (표준 라이브러리만 사용) |
-| 컴파일러 | MSVC (`cl.exe`), 검증 환경은 Visual Studio 2019 (14.29, x64) |
-| 운영체제 | Windows |
-| 도구 | VS Code, GitHub, Claude Code |
+## 1. 프로젝트 소개
+
+3D 오브젝트의 설정 오류(이름, 중복, scale)를 CSV에서 찾아 주는 도구입니다. 두 가지 목적이 있습니다.
+
+1. 3D 아티스트가 프로그래밍 지식 없이 **더블클릭만으로** 오브젝트 설정 오류를 확인한다.
+2. AI 코딩 에이전트를 활용한 소프트웨어 개발 방식을 학습한다.
+
+개발자는 C++ 초보자이고, 문서와 설명은 한국어를 기본으로 합니다.
+
+## 2. 해결하려는 문제
+
+3D 작업 파일의 오브젝트 이름 규칙 위반, 같은 이름의 중복, 0 이하 또는 잘못된 scale 값은 사람이 눈으로 찾기 어렵고, 뒤 공정에서 문제를 일으킵니다. 이 도구는 목록을 한 번에 검사해 **어느 줄이 왜 틀렸는지, 어떻게 고치면 되는지**를 한국어로 보여 줍니다.
+
+## 3. 화면과 시연
+
+![결과 화면: 예제 02 검사 결과](docs/images/main-window.png)
+
+위 화면은 배포본(`SceneValidator.exe`)에서 예제 `02_invalid_scene.csv`를 검사한 결과입니다(전체 30, 정상 13, 오류 17).
+
+> **시연 영상**: 추후 추가 예정입니다 (제작 후 이 위치에 링크를 넣습니다).
+
+## 4. 주요 기능
+
+**검증 규칙** (엔진이 판정)
+- **이름**: `SM_`으로 시작하고 뒤에 ASCII 영문자, 숫자, 밑줄이 1개 이상. 대소문자를 구분합니다.
+- **중복**: 같은 이름을 가진 **모든** 오브젝트를 오류로 판정합니다.
+- **scale**: 유한한 숫자이고 0보다 커야 합니다.
+
+**데스크톱 앱**
+- 파일 선택, 드래그 앤 드롭, 명령줄 인자로 CSV 열기, 내장 예제 4종
+- 요약 카드(전체/정상/오류/정상 비율), 상태별 필터, 이름 검색, 열 정렬
+- 오류마다 원인, 해결 방법, 수정 예시를 담은 한글 상세 안내
+- 검사는 별도 스레드에서 실행되어 화면이 멈추지 않으며, "검사 중" 상태에서 창을 닫아도 정상 종료됨(10장 참고)
+- 결과를 CSV로 저장(전체 / 오류 항목만 / 현재 필터링된 결과). 원본 CSV는 읽기 전용으로만 엽니다.
+- 처리되지 않은 예외가 나면 한글 안내창(기록 파일 위치를 표시)과 로컬 오류 기록 파일. 기록 파일에는 예외 메시지, CSV 내용, 절대 경로를 넣지 않음
+
+## 5. 기술 스택과 선택 이유
+
+| 구분 | 선택 | 이유 |
+|---|---|---|
+| 검증 엔진 | C++17, MSVC | 학습 목적(C++), 표준 라이브러리만으로 충분하고 단일 exe로 배포 가능 |
+| GUI | Python 3.14 + PySide6 6.12.1 | 데스크톱 UI를 빠르게 만들 수 있고 Qt 위젯이 Windows에 맞음. LGPL 옵션 사용 |
+| 엔진 연동 | 자식 프로세스 + JSON(stdin/stdout) | 엔진과 GUI를 독립적으로 테스트. 판정 로직이 한 곳에만 존재 |
+| 배포 | PyInstaller (onedir, windowed) | 사용자가 Python 없이 압축만 풀어 실행 |
+| 테스트 | C++ self-test, Python `unittest` | 별도 테스트 라이브러리 없이 표준 도구만 사용 |
+| 개발 도구 | VS Code, Claude Code, GitHub | |
+
+외부 라이브러리는 승인된 PySide6, PyInstaller뿐입니다.
+
+## 6. 시스템 구조
 
 ```text
 scene-validator/
-├── engine/                   # C++ 검증 엔진 소스
-│   ├── main.cpp              # 명령줄 인자 처리, 내장 데이터, 실행 흐름
-│   ├── scene.hpp             # 공통 데이터 구조 (SceneObject)
-│   ├── csv.hpp / csv.cpp     # CSV 읽기 및 파싱
-│   ├── validator.hpp / .cpp  # 검증 규칙과 결과 출력
-│   ├── json_output.hpp / .cpp # JSON 출력 (--json -)
-│   ├── tests.hpp / tests.cpp # Self-test
-│   └── tests/test_json_cli.py # JSON 출력 실행 테스트 (Python 표준 라이브러리)
-├── scene.csv                 # CSV 입력 예시
-├── README.md
-├── CLAUDE.MD                 # 프로젝트 개발 규칙
-├── .gitattributes
-├── .gitignore
-├── scripts/
-│   └── check-build.cmd       # 빌드 + self-test 스크립트
-└── .claude/
-    ├── settings.json         # Hook 설정
-    ├── skills/
-    │   └── cpp-review/SKILL.md
-    └── agents/
-        ├── developer.md
-        ├── reviewer.md
-        └── tester.md
+├── engine/        C++ 엔진: csv, validator, json_output, version.hpp, self-test, JSON CLI 테스트
+├── gui/           PySide6 앱과 테스트 (gui/tests)
+├── packaging/     배포 구성: 사용방법, 서드파티 고지, 라이선스 원문
+├── samples/       예제 CSV 4종
+├── scripts/       빌드, 실행, 패키징, Hook 스크립트
+├── docs/          JSON 계약, 성능, 트러블슈팅, AI 오케스트레이션
+├── .claude/       Subagent, Skill, Hook 설정
+├── SceneValidator.spec   PyInstaller 구성
+├── requirements.txt, requirements-dev.txt   Python 의존성(PySide6, PyInstaller)
+├── .gitattributes, .gitignore
+└── CLAUDE.md      프로젝트 개발 규칙
 ```
-
-`.hpp` 헤더 파일에는 다른 파일에서 사용할 선언을, `.cpp` 소스 파일에는 실제 구현을 둡니다. 화살표는 "왼쪽 파일이 오른쪽 헤더를 포함한다"는 뜻입니다.
-
-```text
-engine/main.cpp      -> scene.hpp, csv.hpp, validator.hpp, json_output.hpp, tests.hpp
-engine/json_output.cpp -> json_output.hpp, csv.hpp, validator.hpp
-engine/csv.cpp       -> csv.hpp
-engine/validator.cpp -> validator.hpp
-engine/tests.cpp     -> tests.hpp, scene.hpp, csv.hpp, validator.hpp
-engine/csv.hpp       -> scene.hpp
-engine/validator.hpp -> scene.hpp
-```
-
-## 4. 빌드 및 실행 방법
-
-**x64 Native Tools Command Prompt for VS**를 열고 저장소 폴더에서 실행합니다.
-
-```bat
-if not exist build mkdir build
-cl /std:c++17 /EHsc /W4 /utf-8 /nologo engine\main.cpp engine\csv.cpp engine\validator.cpp engine\json_output.cpp engine\tests.cpp /Fo:build\ /Fe:build\scene-validator.exe
-```
-
-소스 파일 5개를 모두 지정해야 합니다. 헤더(`.hpp`)는 `#include`로 포함되므로 명령에 적지 않습니다. `/utf-8`은 한글 주석이 있는 소스를 UTF-8로 읽게 합니다.
-
-```bat
-:: 내장 데이터 검사
-build\scene-validator.exe
-
-:: CSV 파일 검사
-build\scene-validator.exe scene.csv
-
-:: Self-test
-build\scene-validator.exe --self-test
-```
-
-빌드와 self-test를 한 번에 실행하려면 다음 스크립트를 사용합니다. `cl.exe`를 찾을 수 있는 환경이어야 합니다.
-
-```bat
-scripts\check-build.cmd
-```
-
-이 스크립트는 디버깅 정보(`/Zi`)를 포함해 `build\scene-validator.exe`를 만들고 self-test를 실행합니다.
-
-### VS Code에서 빌드 및 디버깅
-
-`.vscode/` 폴더는 `.gitignore`에 있어 **git에 포함되지 않습니다**. 저장소를 새로 받았다면 아래 내용을 직접 설정해야 합니다.
-
-- `tasks.json`: `build: scene-validator` 작업이 `cmd.exe /c scripts\check-build.cmd`를 실행합니다.
-- `launch.json`: `preLaunchTask`로 위 작업을 실행한 뒤 `build/scene-validator.exe`를 디버깅합니다.
-
-`cl.exe`를 찾을 수 있도록 **x64 Native Tools Command Prompt for VS**에서 `code .`로 VS Code를 실행합니다. `Ctrl+Shift+B`로 빌드합니다. 디버깅은 실행 및 디버그 화면에서 **`Debug scene-validator`** 구성을 선택한 뒤 `F5`를 누릅니다.
-
-### JSON 출력 (`--json -`)
-
-CSV를 표준 입력(stdin)으로 받아 표준 출력(stdout)에 UTF-8 JSON만 출력합니다. 다른 프로그램(GUI 등)이 결과를 읽기 위한 기능이며, `--json` 안내는 기존 usage 출력에 없습니다.
-
-```bat
-type scene.csv | build\scene-validator.exe --json -
-```
-
-```json
-{
-  "schema_version": 1,
-  "engine_version": "0.6",
-  "status": "validation_error",
-  "summary": { "total": 1, "valid": 0, "error": 1 },
-  "objects": [
-    { "line": 3, "name": "SM_Tree", "scale": "0.0", "errors": ["INVALID_SCALE"] }
-  ]
-}
-```
-
-`scale`은 항상 원본 문자열이고, `line`은 CSV 파일의 실제 줄 번호입니다. 입력 형식 오류일 때는 `summary`, `objects` 대신 `"error": {"code": "...", "line": N}`을 출력합니다(줄이 없으면 `null`).
-
-| status | 종료 코드 | 의미 |
-|---|:---:|---|
-| `ok` | 0 | 모든 오브젝트 정상 |
-| `validation_error` | 1 | 검증 오류가 있음 |
-| `input_error` | 2 | 입력 형식 오류 (잘못된 인자는 JSON 없이 stderr 안내와 종료 코드 2) |
-
-| 구분 | 오류 코드 |
-|---|---|
-| 검증 오류 (`errors`) | `INVALID_NAME`, `DUPLICATE_NAME`, `INVALID_SCALE` |
-| 입력 오류 (`error.code`) | `FILE_EMPTY`, `QUOTES_NOT_SUPPORTED`, `INVALID_HEADER`, `INVALID_COLUMN_COUNT`, `EMPTY_NAME`, `SCALE_NOT_A_NUMBER`, `READ_FAILED`, `INVALID_UTF8` |
-
-Python 실행 테스트: `.venv\Scripts\python.exe -I engine\tests\test_json_cli.py`
-
-## 5. CSV 입력 예시 및 실행 결과
-
-### 예시 1: 저장소의 `scene.csv`
-
-```csv
-name,scale
-SM_Car,1.0
-SM_Tree,0.0
-SM_Rock,-2.0
-SM_House,2.5
-SM_Lamp,0.5
-```
-
-```text
-Scene Validator v0.5
-
-Object: SM_Car (scale: 1)
-PASS: Valid object
-
-Object: SM_Tree (scale: 0)
-ERROR: Invalid scale
-
-Object: SM_Rock (scale: -2)
-ERROR: Invalid scale
-
-Object: SM_House (scale: 2.5)
-PASS: Valid object
-
-Object: SM_Lamp (scale: 0.5)
-PASS: Valid object
-
-Total: 5
-Valid: 3
-Error: 2
-```
-
-### 예시 2: 중복 이름과 여러 오류
-
-```csv
-name,scale
-SM_Car,1.0
-SM_Car,2.0
-Tree,0
-```
-
-```text
-Scene Validator v0.5
-
-Object: SM_Car (scale: 1)
-ERROR: Duplicate name
-
-Object: SM_Car (scale: 2)
-ERROR: Duplicate name
-
-Object: Tree (scale: 0)
-ERROR: Invalid name
-ERROR: Invalid scale
-
-Total: 3
-Valid: 0
-Error: 3
-```
-
-오류 이유는 4개지만 오류가 있는 오브젝트는 3개이므로 `Error: 3`입니다.
-
-### 예시 3: 따옴표가 있는 입력
-
-```csv
-name,scale
-"SM_Car",1.0
-```
-
-```text
-CSV error: line 2: quotes (") are not supported
-```
-
-## 6. 종료 코드 규칙
-
-| 코드 | 의미 |
-|:---:|---|
-| `0` | 모든 오브젝트 정상, 또는 self-test 전체 통과 |
-| `1` | 검증 오류가 있음, 또는 self-test 실패 |
-| `2` | 잘못된 인자, 파일 열기 실패, CSV 형식 오류 |
-
-내장 데이터와 `scene.csv`에는 의도적으로 잘못된 값이 있으므로 종료 코드가 `1`입니다.
-
-## 7. AI 기반 개발 환경
-
-### CLAUDE.md
-
-[`CLAUDE.MD`](CLAUDE.MD)에 프로젝트 규칙을 정의합니다.
-
-- 구현 전에 변경 계획을 설명하고, 승인받은 범위만 수정합니다.
-- 외부 라이브러리는 승인 없이 추가하지 않습니다.
-- 코드 수정 후 컴파일하고, 실행하지 않은 테스트는 성공으로 보고하지 않습니다.
-- 승인 없이 Commit이나 Push를 하지 않습니다.
-
-### Skills
-
-| Skill | 역할 | 호출 |
-|---|---|---|
-| [`cpp-review`](.claude/skills/cpp-review/SKILL.md) | 정확성, 메모리 안전성, 코드 품질, 테스트 관점의 C++ 코드 검토 | 사용자가 `/cpp-review`로 직접 호출 |
-
-### Hooks
-
-[`.claude/settings.json`](.claude/settings.json)의 `PostToolUse` Hook은 Claude Code가 `Edit` 또는 `Write` 도구를 사용한 뒤 [`scripts/check-build.cmd`](scripts/check-build.cmd)를 실행하도록 설정되어 있습니다.
-
-1. `cl.exe`를 확인합니다.
-2. `build/`에 소스 파일 5개(`engine/main.cpp`, `engine/csv.cpp`, `engine/validator.cpp`, `engine/json_output.cpp`, `engine/tests.cpp`)를 컴파일합니다.
-3. `--self-test`를 실행합니다.
-4. 실패하면 종료 코드 `2`를, 성공하면 통과 메시지를 반환합니다.
-
-### Subagents
-
-| Subagent | 역할 | 도구 |
-|---|---|---|
-| [`developer`](.claude/agents/developer.md) | 승인된 범위의 C++17 구현 | Read, Grep, Glob, Edit, Write, Bash, PowerShell |
-| [`reviewer`](.claude/agents/reviewer.md) | 읽기 전용 코드 검토 | Read, Grep, Glob |
-| [`tester`](.claude/agents/tester.md) | 저장소 밖에서 컴파일 및 실행 검증 | Read, Grep, Glob, Bash, PowerShell |
-
-세 Subagent 모두 `model: inherit` 설정을 사용합니다. `reviewer`는 도구 제한으로 파일을 수정할 수 없고, `tester`의 수정 금지는 지침으로 정해져 있습니다.
-
-## 8. Agent Orchestration 개발 흐름
-
-### v0.4
-
-v0.4 개발에서 구성한 절차입니다. 점선은 조건을 만족할 때만 실행하는 경로입니다.
 
 ```mermaid
-flowchart TD
-    A["사용자: 요구사항 승인"] --> B["메인 에이전트: 요구사항 정리"]
-    B -->|작업 위임| C["developer: 구현"]
-    C --> D["메인 에이전트: Hook 결과 확인"]
-    D -->|병렬 위임| E["reviewer: 코드 검토"]
-    D -->|병렬 위임| F["tester: 컴파일 및 실행 검증"]
-    E --> G["메인 에이전트: 결과 취합"]
-    F --> G
-    G --> H{"수정이 필요한가?"}
-    H -->|아니오| I["최종 보고"]
-    H -.->|"예 (최대 2회)"| J["developer: 수정"]
-    J -.->|재검증| D
+flowchart LR
+    U["사용자"] --> W["MainWindow (PySide6)"]
+    W -->|"QThread 작업"| E["EngineClient"]
+    E -->|"stdin: CSV 바이트"| X["scene-validator.exe (C++)"]
+    X -->|"stdout: JSON, 종료 코드 0/1/2"| E
+    E -->|"검증된 모델"| T["결과 표 / 상세 안내"]
+    W --> S["CSV 저장 (별도 스레드)"]
 ```
 
-v0.4에서 실제로 수행한 내용은 다음과 같습니다.
+## 7. C++ ↔ Python 데이터 흐름
 
-- **작업 위임**: 메인 에이전트가 구현, 검토, 테스트를 각 Subagent에게 맡겼습니다.
-- **순차 실행**: `developer`의 구현이 끝난 뒤 검증을 시작했습니다.
-- **병렬 실행**: `reviewer`와 `tester`를 동시에 실행했습니다.
-- **수정 반복**: 수정이 필요한 결함이 없어 **0회**였습니다. 점선 경로는 구성만 했고 실행하지 않았습니다.
-- **Hook 확인**: 구현 당시 `developer`는 Hook 통과 메시지를 확인하지 못했습니다. 빌드와 self-test 결과는 `tester`가 별도로 확인했습니다.
+1. 사용자가 CSV를 고르면 GUI는 파일을 **읽기 전용 바이트**로 읽습니다.
+2. `EngineClient`가 엔진을 `shell=False`와 인자 리스트로 실행하고 CSV를 stdin으로 전달합니다. 시간 제한이 있습니다.
+3. 엔진이 UTF-8 JSON(`schema_version`, `status`, `summary`, `objects`)을 stdout으로 내보냅니다.
+4. Python이 필드, 자료형, `schema_version`, `status`와 종료 코드의 일치를 검증한 뒤 모델 객체로 바꿉니다. **종료 코드 0, 1, 2는 모두 정상 응답**이며, 실행 실패·시간 초과·잘못된 JSON과 구분합니다.
+5. 화면은 엔진이 준 오류 코드를 한글 안내 문구로 바꿔 표시만 합니다. 이름·중복·scale을 Python에서 다시 판정하지 않습니다.
 
-### v0.5
+형식 상세: [docs/json-contract.md](docs/json-contract.md)
 
-v0.5에서 실제로 진행한 흐름입니다. 작업 위임과 결과 취합은 모두 메인 에이전트가 담당했습니다.
+## 8. AI 에이전트 오케스트레이션
 
-```mermaid
-flowchart TD
-    A["사용자: 리팩터링 계획 승인"] --> B["메인 에이전트: 작업 위임"]
-    B --> C["developer: 구현"]
-    C --> D["메인 에이전트: 확인"]
-    D -->|병렬 위임| E["reviewer: 코드 검토"]
-    D -->|병렬 위임| F["tester: 컴파일 및 실행 검증"]
-    E --> G["메인 에이전트: 결과 취합"]
-    F --> G
-    G -->|"1회차 위임"| H["developer: 후속 수정"]
-    H --> I["메인 에이전트: 재확인 위임"]
-    I --> J["reviewer: README 재확인"]
-    J --> K["메인 에이전트: 재확인 결과 취합"]
-    K -->|"2회차 위임"| L["developer: 흐름도 수정"]
-```
+메인 에이전트가 계획을 세우고 사용자 승인을 받은 뒤, 구현은 `developer`(C++)와 `gui-developer`(Python)에게, 검토와 실행 검증은 `reviewer`(읽기 전용)와 `tester`에게 **병렬로** 맡겼습니다. 수정 반복은 최대 2회입니다. 에이전트의 보고는 사용자 승인이 아니며, 테스트 수나 해시 같은 주요 수치는 메인 에이전트가 직접 다시 실행해 확인했습니다. 독립 검증이 에이전트 보고의 오류(엔진 해시 불일치)를 실제로 잡았습니다. 테스트 합계 계산 오류는 메인 에이전트 자신의 실수를 사용자가 지적했고, 그 뒤 요약줄 인용 규칙을 만들었습니다.
 
-- **1회차 수정**: README에 검증 결과를 반영했습니다. 로컬 `launch.json`에 자동 추가된 구성(`C/C++ Runner: Debug Session`)은 제거를 시도했지만 저장 후 **다시 생겨** 남아 있습니다. 디버깅할 때는 `Debug scene-validator` 구성을 선택합니다.
-- **2회차 수정**: `reviewer`의 README 재확인에서 나온 흐름도 오류(심각도 낮음)를 수정했습니다. 이 수정 뒤에는 별도의 재검토를 하지 않았습니다.
-- **소스 코드**: 결함이 없어 소스 코드는 후속 수정하지 않았습니다.
-- **수정 반복**: **2회**입니다(최대 2회).
+자세한 흐름과 버전별 기록: [docs/ai-orchestration.md](docs/ai-orchestration.md)
 
-## 9. 테스트 및 검증 결과
+## 9. Hook과 Skill
 
-### v0.5
-
-`reviewer`와 `tester`가 확인한 결과입니다. 컴파일 환경은 MSVC 14.29 x64이며, `/std:c++17 /EHsc /W4 /utf-8`로 `.cpp` 파일 4개를 컴파일했습니다.
-
-| 항목 | 결과 |
+| 구성 | 내용 |
 |---|---|
-| 컴파일 오류 / 경고 | 0 / 0 |
-| Self-test | **46개 통과** (10 + 20 + 16) |
-| Self-test의 v0.4 원본 대비 | 출력 동일, 테스트 데이터 동일 |
-| v0.4 대비 실행 시나리오 34개 | 버전 줄 외 stdout, stderr, 종료 코드 동일 |
-| 헤더 4개를 각각 단독으로 include | 컴파일 성공 |
-| `check-build.cmd` (저장소 사본) | 정상 `0`, 컴파일 오류 / 테스트 실패 / `cl` 없음은 각각 `2` |
-| `tasks.json`의 명령 (사본에서 실행) | 성공 |
-| README의 `cl` 빌드 명령 | 성공 |
+| `CLAUDE.md` | 개발·검증·학습·Git 규칙과 프로젝트 구조 |
+| Hook | 편집 직후 `scripts/claude-hook.ps1`이 파일 종류별로 필요한 검증만 실행 |
+| Skill `/cpp-review`, `/gui-review` | C++, Python 코드 검토 기준 |
+| Skill `/verify-all` | 빌드, self-test, JSON 테스트, GUI 테스트, Git 상태를 한 번에 실행하고 요약줄을 원문 인용 |
 
-다음 항목은 **실행하지 않았습니다**.
+**Hook의 분류** (판단 기록은 `build/hook.log`)
 
-- VS Code GUI의 `Ctrl+Shift+B`
-- `F5` 디버깅
-- 문제 패널 표시
-- 파일을 읽는 도중의 I/O 장애
-
-### v0.4
-
-아래는 파일을 분리하기 전인 **v0.4의 기록**입니다. v0.4를 `/std:c++17 /EHsc /W4`로 컴파일하고 검증한 결과입니다.
-
-| 항목 | 결과 |
+| 편집한 파일 | 실행하는 검증 |
 |---|---|
-| 컴파일 오류 | 0 |
-| 컴파일 경고 | 0 |
-| Self-test | **46개 통과**, 실패 0 |
+| `engine/*.cpp, *.hpp` | 빌드 + self-test + JSON 인터페이스 테스트 |
+| `gui/*.py` | 구문 검사 + 대응하는 테스트 모듈(대응 테스트가 없으면 구문 검사만) |
+| `gui/tests/*.py` | 해당 테스트 모듈(또는 헬퍼는 구문 검사) |
+| `samples/*.csv` | 예제 테스트 |
+| 패키징 스크립트·`packaging/*` | 구문, 줄바꿈 형식, 버전 일치 테스트 (실제 패키징은 하지 않음) |
+| `gui/__init__.py`, `engine/version.hpp` | 버전 일치 테스트 포함 |
+| `.claude/settings.json` | JSON 문법 검사 |
+| `*.md`, 문서 | 생략 |
 
-| Self-test 구분 | 개수 |
+종료 코드: 0 통과 또는 생략, 2 검증 실패(Claude에게 전달), 1 Hook 내부 문제(작업을 막지 않음). 단계별 제한 시간 합계가 Hook 전체 제한을 넘지 않도록 예산(180초)을 둡니다.
+
+## 10. 테스트와 검증 결과
+
+**실제로 실행한 결과** (2026-12-19, 이 PC, 로그 요약줄 기준)
+
+| 검증 | 결과 |
+|---|---|
+| C++ 빌드 (`scripts\check-build.cmd`, `/W4`) | 컴파일 경고 0, self-test 108개 통과(10+20+16+62), 실패 0 |
+| JSON 인터페이스 (`engine/tests/test_json_cli.py`) | `Ran 32 tests`, `OK` |
+| GUI와 연동 (`gui/tests`) | `Ran 288 tests`, `OK (skipped=1)` (건너뛴 1개는 심볼릭 링크 권한 필요 테스트) |
+| **합계** | 108 + 32 + 288 = **428개 실행, 427개 통과, 실패 0, skip 1** (로그 요약줄 기준) |
+| 릴리스 엔진 (`/O2 /MT`) | self-test 4개 그룹 `Passed: 10 / 20 / 16 / 62`, `Failed: 0`, 의존 DLL은 `KERNEL32`뿐 (단계 8 시점) |
+| 배포 ZIP | 52개 항목, `testzip` 이상 없음, SHA256 `5f9bcfdd…2a89`, 라이선스 6개 파일 |
+| 배포본 독립 실행(저장소 밖, 한글+공백 경로) | 예제 4종 결과 일치(20/20/0, 30/13/17, 30/30/0, 입력 오류 5행), 엔진 누락 안내, 개발 경로·`.venv` 미사용 확인 |
+| ZIP 내 개인 정보 검색 | 개발 경로·사용자명·이메일 0건 (Qt DLL에 Qt 빌드 서버 경로 문자열이 있음) |
+| 배포본 정적 의존성 | 번들에 없는 의존 DLL은 모두 Windows 구성 요소(VC 런타임은 번들 포함) |
+| 창 닫기 | 10만 행 "검사 중" 표시 상태에서 닫기 3회 중 2회, 이미 끝났을 수 있는 1회 포함 모두 3초 안 종료, 잔존 프로세스 0. 엔진이 실행되는 순간이었다는 증거는 없음(아래 미검증 표) |
+
+**미검증** (실행하지 않았거나 수단이 없었습니다)
+
+| 항목 | 이유 |
+|---|---|
+| 깨끗한 Windows PC(Python·Visual Studio·VC 런타임 없음)에서 실행 | 해당 PC를 쓰지 않음. 정적 분석과 실행 환경 분리 확인까지만 함 |
+| 배포본의 예외 안내창과 로컬 오류 기록 | 배포본에서 예외를 일으킬 수단이 없음. 소스 환경 단위 테스트로만 확인 |
+| 배포본의 파일 열기 대화상자, 드래그 앤 드롭, 단축키, 결과 저장 대화상자 | 합성 입력을 금지했고 자동화 수단이 부족함 |
+| 최종 ZIP에서 "예제 파일로 체험하기" 메뉴 항목 선택 | UI Automation에서 메뉴 팝업이 보이지 않아 합성 입력 없이는 선택할 수 없었음. 같은 예제 CSV를 명령줄 인자로 열어 4종 결과는 확인(검사·표시 경로는 같고 메뉴 선택 코드만 다름) |
+| 실제 Windows 125%/150% 배율 | 배율 변수로 모의 시험만 함 |
+| 읽기 전용 설치 폴더, SmartScreen/Defender 동작, 코드 서명 | 시험하지 않음(EXE는 서명되지 않음) |
+| Excel에서 내보낸 CSV 열기 | 시험하지 않음(BOM, CRLF, 7열 형식 자체는 확인) |
+| 엔진이 실행되는 도중에 닫는 경우 | 닫는 순간 엔진 프로세스를 잡지 못함 |
+| Hook의 전체 예산 초과·skip 경고 경로 | 코드 수정 후 직접 재현하지 않음 |
+| Windows 10 1903 이전, Windows 11 | 이 PC(Windows 10 22H2, 빌드 19045)에서만 시험 |
+
+## 11. 대용량 성능
+
+배포본, Ryzen 7 3700X, 한글+공백 경로, 각 5회, 중앙값(최소~최대). 다른 프로그램이 동시에 실행되던 PC라 잡음이 있습니다.
+
+| 항목 | 값 |
 |---|---:|
-| scale 검사 | 10 |
-| CSV 읽기 | 20 |
-| 이름 규칙 및 중복 검사 | 12 |
-| 따옴표 처리 | 4 |
-| **합계** | **46** |
+| 기동 | 1.58 s (1.41~1.75) |
+| 5만 행 검사, 총 시간 / 엔진 구간 | 0.91 s / 0.60 s |
+| 10만 행 검사, 총 시간 / 엔진 구간 | 1.74 s / 1.15 s |
 
-`tester`는 self-test 외에도 실행 시나리오를 확인했습니다.
+이전 패키징 시점(단계 8)의 측정은 5만 행 0.80 s, 10만 행 1.52 s였습니다(**당시 코드와 환경에서 측정한 과거 값이며 이번에 재측정하지 않았습니다**). 이번 값이 10~15% 높지만 원인은 확인하지 않았습니다. 소스 환경·개발용 엔진 측정과 조건 차이는 [docs/performance.md](docs/performance.md)에 있습니다. 서로 직접 비교할 수 없습니다.
 
-- 정상 CSV의 종료 코드 `0`
-- 잘못된 이름, 중복 이름, 잘못된 scale의 종료 코드 `1`
-- 없는 파일, 잘못된 CSV 형식, 따옴표, 잘못된 인자의 종료 코드 `2`
-- 내장 데이터와 `scene.csv`의 출력 일치
+## 12. 실제 트러블슈팅 사례
 
-파일을 읽는 도중의 I/O 장애 상황은 테스트하지 않았습니다.
+- 5만 행에서 화면이 6.26초 멈춤 → 캐시 기반 모델로 0.19초 (단계 6 기록, 이번에 재현하지 않음)
+- 창 닫기 중 엔진 프로세스가 남지 않도록 `terminate()` 미사용
+- 배포 폴더(압축 전) 약 125MB → Qt 모듈 걸러내기로 약 56MB, ZIP은 약 23MB
+- Hook이 성공한 테스트를 실패로 판정(PowerShell `ExitCode` 유실)
+- 엔진 해시 불일치를 독립 검증으로 발견, 테스트 합계 계산 오류(메인 에이전트의 실수)는 사용자가 지적해 규칙화
+- 테스트 에이전트의 합성 키 입력이 다른 창으로 들어간 사고 → 금지 규칙
 
-## 10. 지원하는 CSV 형식과 현재 기능 범위
+원인, 해결, 확인 방법: [docs/troubleshooting.md](docs/troubleshooting.md)
 
-### 지원하는 형식
+## 13. 실행 방법과 개발 환경
 
-- 첫 줄은 `name,scale` 헤더여야 합니다.
-- 데이터는 한 줄에 `name,scale` 2개 열입니다.
-- 데이터 값 앞뒤의 공백과 탭은 제거합니다.
-- UTF-8 BOM, CRLF 줄바꿈, 빈 줄을 허용합니다.
-- 헤더만 있는 파일은 `Total: 0`, 종료 코드 `0`입니다.
+**배포본 사용** (개발 환경 불필요)
+1. ZIP을 원하는 폴더에 완전히 압축 해제합니다. (ZIP 안에서 바로 실행하지 마세요.)
+2. `SceneValidator.exe`를 실행하고 CSV를 선택합니다. 처음이면 "예제 파일로 체험하기"를 사용합니다.
 
-### 형식 오류로 처리하는 입력
+자세한 안내는 ZIP 안의 `사용방법.txt`(원본 `packaging/usage_ko.txt`)에 있습니다.
 
-- 빈 파일, 잘못된 헤더 (`name, scale`처럼 쉼표 뒤에 공백이 있는 헤더 포함)
-- 열이 2개가 아닌 줄 (끝에 붙은 쉼표 포함)
-- 빈 이름
-- 숫자가 아니거나 `double` 범위를 벗어난 scale
-- 따옴표(`"`)가 있는 줄
+**개발 환경** (Windows, Visual Studio의 MSVC, Python 3.14)
+```bat
+:: 1) 가상환경 (시스템 전역 설치 금지)
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 
-형식 오류가 하나라도 있으면 검증 결과를 출력하지 않고 종료합니다.
+:: 2) C++ 빌드와 self-test (x64 Native Tools Command Prompt에서)
+scripts\check-build.cmd
 
-### 현재 기능 범위와 제한
+:: 3) 테스트
+.venv\Scripts\python.exe -I engine\tests\test_json_cli.py
+.venv\Scripts\python.exe -m unittest discover -s gui\tests -t .
 
-- 검사 항목은 이름, 이름 중복, scale입니다.
-- 따옴표로 감싼 값과 값 안의 쉼표는 지원하지 않습니다.
-- scale은 `std::stod`로 변환하므로 `0x10` 같은 16진수 표기도 숫자(16)로 받아들입니다.
-- 한 번에 CSV 파일 하나를 검사합니다.
+:: 4) 앱 실행
+scripts\run-gui.cmd
+
+:: 5) 배포 ZIP 만들기 (dist\ 에 생성, 커밋하지 않음)
+scripts\package.cmd
+```
+
+엔진 단독 사용: `build\scene-validator.exe scene.csv`, `--self-test`, `type scene.csv | build\scene-validator.exe --json -`. 종료 코드는 0(정상), 1(검증 오류), 2(입력·인자 오류)입니다.
+
+## 14. 한계와 향후 과제
+
+**현재 한계**
+- 프로젝트 LICENSE가 아직 정해지지 않았습니다(내부 시연용). 서드파티 고지는 [`packaging/THIRD_PARTY_NOTICES.txt`](packaging/THIRD_PARTY_NOTICES.txt)와 [`packaging/licenses/`](packaging/licenses/)에 있고, 법률 검토를 받은 것은 아닙니다.
+- 실행 파일은 서명되지 않아 Windows가 경고할 수 있습니다.
+- CSV는 `name,scale` 두 열만, 따옴표로 감싼 값은 지원하지 않습니다.
+- 10만 행에서 필터를 "전체"로 되돌릴 때 약 1.2초 화면이 멈춥니다(소스 환경·개발용 엔진에서 측정, 배포본은 미측정. 원인 의심 지점만 파악, 미수정).
+- 10장 "미검증" 표의 모든 항목.
+
+**향후 과제 (구현하지 않음)**
+- 깨끗한 Windows 환경에서의 실행 검증, 코드 서명
+- PySide6-Essentials로의 전환(개발 환경 약 456MB 감소 예상, 배포본 크기는 거의 같을 것으로 예상, 보류 중)
+- 프로젝트 라이선스 결정, 시연 영상 추가
+- 필터 전환 성능 개선
+
+## 문서
+
+- [JSON 계약과 CSV 규칙](docs/json-contract.md) · [성능 기록](docs/performance.md) · [트러블슈팅](docs/troubleshooting.md) · [AI 오케스트레이션](docs/ai-orchestration.md)
+- 개발 규칙: [`CLAUDE.md`](CLAUDE.md)
