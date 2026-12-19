@@ -131,7 +131,9 @@ class EngineClient:
                 self.timeout_seconds,
             ) from exc
         except OSError as exc:
-            raise EngineExecutionError("cannot start engine %s: %s" % (engine, exc)) from exc
+            raise EngineExecutionError(
+                "cannot start engine %s: %s" % (engine, exc), started=False
+            ) from exc
 
         stderr_text = completed.stderr.decode("utf-8", errors="replace")  # diagnostics only
         if completed.returncode not in _NORMAL_EXIT_CODES:

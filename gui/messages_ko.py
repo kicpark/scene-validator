@@ -27,6 +27,13 @@ class Message:
     fix: str  # how to fix it
 
 
+# Missing-engine guidance. packaging/usage_ko.txt must contain exactly these two sentences
+# (checked by gui/tests/test_version_consistency.py), so the screen and the manual say the same.
+ENGINE_MISSING_REASON = "프로그램 폴더가 손상되었거나 일부 파일이 삭제되었을 수 있습니다."
+ENGINE_MISSING_CAUSE = "검사 프로그램 파일을 찾을 수 없습니다. " + ENGINE_MISSING_REASON
+ENGINE_MISSING_FIX = "ZIP 파일을 다시 압축 해제한 뒤 SceneValidator.exe를 실행해 주세요."
+
+
 # One-line summary of what is checked (start screen footer). The rules themselves live in the engine.
 RULES_SUMMARY = ("검사 항목: 이름 규칙(SM_로 시작하고 영문·숫자·밑줄만 사용) · 중복된 이름 · "
                  "Scale은 0보다 큰 숫자")
@@ -330,12 +337,7 @@ def engine_error_message(exc: BaseException) -> Message:
             "파일이 열려 있다면 닫고, 파일이 그 위치에 있는지 확인한 뒤 [다시 검사]를 눌러 주세요.",
         )
     if isinstance(exc, EngineNotFoundError):
-        return Message(
-            "검사 엔진을 찾을 수 없습니다",
-            "검사 프로그램 파일을 찾을 수 없습니다. 프로그램 폴더가 손상되었거나 일부 파일이 "
-            "삭제되었을 수 있습니다.",
-            "프로그램을 다시 내려받아 압축을 푼 뒤 실행해 주세요.",
-        )
+        return Message("검사 엔진을 찾을 수 없습니다", ENGINE_MISSING_CAUSE, ENGINE_MISSING_FIX)
     if isinstance(exc, EngineTimeoutError):
         return Message(
             "검사 시간이 너무 오래 걸립니다",

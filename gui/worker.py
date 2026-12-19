@@ -10,10 +10,16 @@ from PySide6.QtCore import QThread, Signal
 
 from . import exporter
 from .engine_client import EngineClient
-from .models import EngineError, ObjectResult
+from .models import EngineError, EngineExecutionError, EngineNotFoundError, InputFileError, ObjectResult
 from .timing import DEFAULT_CLOCK, Clock, Stopwatch
 
 log = logging.getLogger(__name__)
+
+
+def engine_never_started(exc: BaseException) -> bool:
+    """True if the engine process never ran (CSV unreadable / engine missing / cannot be created)."""
+    return isinstance(exc, (EngineNotFoundError, InputFileError)) or (
+        isinstance(exc, EngineExecutionError) and not exc.started)
 
 
 class ValidationThread(QThread):
@@ -42,7 +48,9 @@ class ValidationThread(QThread):
             result = self._client.validate_file(self._path)
             self.engine_seconds = watch.stop()
         except EngineError as exc:
-            self.engine_seconds = watch.stop()
+            seconds = watch.stop()
+            # A process that never started has no engine time: keep None so the window hides it.
+            self.engine_seconds = None if engine_never_started(exc) else seconds
             log.warning("validation failed: %s: %s", type(exc).__name__, exc)
             self.failed.emit(self.generation, exc)
         except Exception as exc:  # a bug somewhere: never let it kill the thread silently

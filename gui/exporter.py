@@ -155,16 +155,21 @@ def default_report_filename(now: datetime) -> str:
     return "scene_validation_report_%s.csv" % now.strftime("%Y%m%d_%H%M%S")
 
 
-def default_save_folder(home: Optional[Path] = None) -> Path:
+def default_save_folder(home: Optional[Path] = None, documents: Optional[Path] = None) -> Path:
     """Documents folder of the user if it exists, else the home folder.
+
+    `documents` is the folder the operating system reports (the GUI asks Qt for it; this module stays
+    free of Qt). It is used first if it exists; otherwise home/Documents, otherwise home.
 
     Not the source CSV's folder on purpose: that folder may be a shared, synchronized or version-
     controlled folder where a new report file would be unexpected, and keeping reports away from the
     source files makes an accidental overwrite of the source impossible by default.
     """
+    if documents is not None and documents.is_dir():
+        return documents
     home = home or Path.home()
-    documents = home / "Documents"
-    return documents if documents.is_dir() else home
+    fallback = home / "Documents"
+    return fallback if fallback.is_dir() else home
 
 
 # --------------------------------------------------------------------------- path protection

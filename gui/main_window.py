@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import QStandardPaths, Qt, QUrl, Signal
 from PySide6.QtGui import (
     QAction, QCloseEvent, QDesktopServices, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont,
     QFontMetrics, QKeySequence, QResizeEvent, QShortcut,
@@ -69,6 +69,16 @@ BODY_RESULT, BODY_PROBLEM, BODY_BUSY = 0, 1, 2
 _STUCK_THREADS: list[ValidationThread | ExportThread] = []
 
 
+def documents_location() -> Optional[Path]:
+    """The user's Documents folder as Windows reports it (it can be moved, e.g. to OneDrive).
+
+    Qt asks the operating system (QStandardPaths); exporter.py itself stays free of Qt. Returns None
+    if Qt cannot tell, and the exporter then falls back to home/Documents or home.
+    """
+    text = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    return Path(text) if text else None
+
+
 def find_samples_dir() -> Optional[Path]:
     """Locate the folder with the bundled example CSV files (the "samples" folder)."""
     repo = Path(__file__).resolve().parents[1]
@@ -112,7 +122,7 @@ class MainWindow(QMainWindow):
         self._saving = False
         self._save_thread: Optional[ExportThread] = None
         self._save_generation = 0
-        self._save_dir = exporter.default_save_folder()
+        self._save_dir = exporter.default_save_folder(documents=documents_location())
 
         self.setWindowTitle("Scene Validator")
         self.setWindowIcon(app_icon())

@@ -11,6 +11,7 @@ from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import QApplication
 
 from . import __version__
+from .crash_handler import install_excepthook
 from .main_window import MainWindow
 from .widgets import app_icon
 
@@ -46,6 +47,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Scene Validator")
     app.setApplicationVersion(__version__)
+    crash_handler = install_excepthook(__version__)  # keep the reference until the app exits
     app.setWindowIcon(app_icon())
     font = QFont()
     font.setFamilies(["Malgun Gothic", "Segoe UI"])
@@ -58,7 +60,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     window.show()
     if args:
         QTimer.singleShot(0, lambda: window.open_file(args[0]))
-    return app.exec()
+    exit_code = app.exec()
+    crash_handler.uninstall()
+    return exit_code
 
 
 if __name__ == "__main__":

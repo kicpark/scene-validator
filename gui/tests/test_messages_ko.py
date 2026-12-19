@@ -63,10 +63,11 @@ class MessagesTest(unittest.TestCase):
     def test_missing_engine_text_is_for_end_users_not_developers(self):
         message = engine_error_message(EngineNotFoundError("engine not found. searched: C:\\x"))
         text = message.title + message.cause + message.fix
-        for developer_word in ("check-build", "scripts", ".exe", "빌드", "build"):
+        # "SceneValidator.exe" (the app the user starts) is allowed; the engine file name is not.
+        for developer_word in ("check-build", "scripts", "scene-validator", "빌드", "build"):
             self.assertNotIn(developer_word, text)
         self.assertIn("검사 프로그램 파일을 찾을 수 없습니다", message.cause)
-        self.assertIn("다시 내려받아 압축을 푼 뒤 실행해 주세요", message.fix)
+        self.assertIn("ZIP 파일을 다시 압축 해제한 뒤 SceneValidator.exe를 실행해 주세요", message.fix)
 
     def test_non_engine_exception_is_safe(self):
         message = engine_error_message(KeyError("boom"))

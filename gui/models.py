@@ -39,12 +39,18 @@ class InputFileError(EngineError):
 
 
 class EngineExecutionError(EngineError):
-    """The engine could not be started, crashed, or exited with a code other than 0/1/2."""
+    """The engine could not be started, crashed, or exited with a code other than 0/1/2.
 
-    def __init__(self, message: str, returncode: Optional[int] = None, stderr: str = "") -> None:
+    `started` is False when the operating system could not even create the process (so no engine
+    time passed); the window then hides the engine duration.
+    """
+
+    def __init__(self, message: str, returncode: Optional[int] = None, stderr: str = "",
+                 started: bool = True) -> None:
         super().__init__(message)
         self.returncode = returncode
         self.stderr = stderr
+        self.started = started
 
 
 class EngineTimeoutError(EngineError):

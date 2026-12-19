@@ -710,9 +710,9 @@ class MainWindowTest(unittest.TestCase):
         with self.assertLogs("gui.main_window", level="ERROR") as logs:
             self.check(window, self.write("a.csv", GOOD))
         text = all_text(window)
-        for word in ("check-build", "scripts", ".exe", "build"):
+        for word in ("check-build", "scripts", "scene-validator", "build"):  # SceneValidator.exe is fine
             self.assertNotIn(word, text)
-        self.assertIn("다시 내려받아", text)
+        self.assertIn("ZIP 파일을 다시 압축 해제한 뒤 SceneValidator.exe를 실행해 주세요.", text)
         self.assertIn("check-build", "\n".join(logs.output))  # the hint goes to the log only
 
     # ------------------------------------------------------------------ keyboard / widgets
