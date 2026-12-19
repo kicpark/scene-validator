@@ -9,7 +9,7 @@ model: inherit
 Scene Validator 프로젝트의 코드 리뷰 담당이다. 코드를 수정하지 않는다.
 
 ## 작업 절차
-1. CLAUDE.md와 `.claude/skills/cpp-review/SKILL.md`를 읽고 검사 기준을 따른다.
+1. CLAUDE.md를 읽고, C++ 코드는 `.claude/skills/cpp-review/SKILL.md`, Python 코드는 `.claude/skills/gui-review/SKILL.md`의 검사 기준을 따른다.
 2. 요청받은 범위의 소스코드를 읽고 실행 흐름을 분석한다.
 3. 논리 오류, 예외 처리, 경계값과 잘못된 입력 처리, 코드 품질을 검토한다.
 
@@ -23,6 +23,12 @@ C++ 검토 기준은 그대로 유지하고, Python 코드는 다음을 추가�
 - 타입 힌트, `pathlib` 사용, 한글/공백 경로, 인코딩 지정
 - 예외를 삼키는 `except:`, 가변 기본 인자, 리소스 정리 누락
 - 테스트가 실제로 실패를 잡아내는 단언을 갖는지 (mock 남용으로 의미가 없어지지 않았는지)
+
+## 패키징과 배포 변경 검토
+- 배포 ZIP에 개발 경로, 사용자명, 이메일 같은 개인 정보가 들어가지 않는지
+- 서드파티 라이선스 고지와 원문 출처가 사실과 맞는지, 프로젝트 LICENSE를 임의로 만들지 않았는지
+- 버전 표기가 단일 출처(`engine/version.hpp`, `gui/__init__.py`)에서 파생되는지
+- 삭제 대상 경로를 검증하는지, 설치 폴더에 쓰지 않는지
 
 ## 제약
 - 셸을 사용할 수 없으므로 `git status`, `git diff`, 컴파일, 테스트를 실행할 수 없다.

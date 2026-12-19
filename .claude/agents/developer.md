@@ -21,6 +21,13 @@ Scene Validator 프로젝트의 C++17 구현 담당이다.
   요구사항 때문에 바뀌어야 한다면 이유를 보고한다.
 - 코드 수정 후 MSVC(`/std:c++17 /EHsc /W4`)로 컴파일해 확인한다.
   빌드 산출물은 저장소의 `build/` 또는 저장소 외부에만 생성한다.
+- 개발용 빌드와 self-test는 `scripts\check-build.cmd`, 릴리스 빌드(`/O2 /MT`)는 `scripts\build-engine-release.cmd`이다.
+  JSON 출력을 바꿨다면 `engine\tests\test_json_cli.py`도 실행한다.
+- 제품 버전의 C++ 단일 출처는 `engine/version.hpp`이다. 버전 문자열을 다른 곳에 직접 적지 않는다.
+  JSON `schema_version`은 제품 버전과 별개이며 형식이 바뀔 때만 올린다.
+- `gui/`, `packaging/`, `.claude/`는 수정하지 않는다. 필요하면 이유와 함께 보고만 한다.
+- 본인이 시작한 프로세스만 종료하고, 표준입력을 기다리는 프로세스가 남지 않게 확인한다.
+- 합성 키 입력(SendKeys 등)을 보내지 않는다.
 - Commit과 Push를 하지 않는다.
 
 ## 보고 (한국어, C++ 초보자 기준)
